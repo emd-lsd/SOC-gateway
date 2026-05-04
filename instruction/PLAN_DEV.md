@@ -48,21 +48,19 @@
 
 **Название модуля:** **flink-anomaly-detector** **(Java / Flink API)**
 
-- [ ] **Настроить подключение к Kafka (Source:** **raw-api-logs**, Sink: **security-incidents**).
+- [ ] **Зафиксировать отдельный модуль** **flink-anomaly-detector**: отдельный запуск Flink job, без смешивания с gateway-приложением.
+- [ ] **Настроить подключение к Kafka:** Source **raw-api-logs**, Sink **security-incidents**, отдельный consumer group.
+- [ ] **Описать DTO/контракты:** **RawApiLogEvent**, **WindowMetricEvent**, **TppProfileState**, **SecurityIncidentEvent**.
+- [ ] **Реализовать парсинг resource/account id** из endpoint вида **/api/v1/accounts/{id}** для метрики **Unique_Account_IDs_Count**.
+- [ ] **Реализовать event-time обработку:** timestamp из события gateway, watermark, конфигурируемые задержки.
 - [ ] **Реализовать партицирование потока:** **keyBy(tpp\_id)**.
-- [ ] **Настроить скользящее окно (Sliding Window): размер 5 минут, шаг 1 минута.**
-- [ ] **Реализовать хранение состояния (State) — кольцевой буфер (Ring Buffer) для сбора истории.**
-- [ ] **Написать алгоритм** **Robust Z-Score**: расчет медианы, расчет MAD, вычисление отклонения.
-
-
-
-- [ ] **При превышении порога (**
-
-```
-M>3.5
-```
-
-) генерировать JSON-алерт и отправлять в топик Kafka.
+- [ ] **Настроить скользящее окно:** основной профиль **5 минут / 1 минута**, smoke-профиль с короткими окнами для быстрой проверки.
+- [ ] **Реализовать оконную метрику** **Unique_Account_IDs_Count** и сбор **recent_endpoints_accessed**.
+- [ ] **Реализовать хранение состояния (Keyed State):** bounded ring buffer последних нормальных окон, cached baseline median/MAD, **State TTL** для неактивных TPP.
+- [ ] **Написать алгоритм** **Robust Z-Score**: расчет медианы, расчет MAD, вычисление отклонения, порог **3.5**.
+- [ ] **Обработать edge cases:** холодный старт профиля, недостаточная история, **MAD = 0**, запрет добавления аномального окна в baseline.
+- [ ] **При превышении порога** **M > 3.5** **по положительному всплеску** генерировать JSON-алерт и отправлять в topic **security-incidents**.
+- [ ] **Покрыть модуль тестами:** unit-тесты математики и парсинга, Flink operator tests, smoke-прогон на Kafka с traffic generator.
 
 #### Этап 4: Бизнес-логика, ИИ и REST/WS API (Ядро системы)
 

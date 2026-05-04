@@ -43,6 +43,7 @@ TPP traffic -> Spring Cloud Gateway -> Kafka raw-api-logs -> Flink -> Kafka secu
 - Smoke-скрипты в `src/test/resources`.
 - Java unit/integration tests для gateway-слоя.
 - README с командами запуска и проверки.
+- Аналитика этапа 3 по Apache Flink: `ANALYTICS_STAGE_3.md`.
 
 ## 3. Структура репозитория
 
@@ -53,6 +54,7 @@ docker-compose.yaml
 pom.xml
 README.md
 AGENTS.md
+ANALYTICS_STAGE_3.md
 instruction/
   CONTEXT.md
   ARCHITECTURE.md
