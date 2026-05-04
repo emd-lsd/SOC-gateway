@@ -1,0 +1,35 @@
+server:
+  port: 8080
+
+security:
+  audit:
+    raw-api-logs-topic: raw-api-logs
+
+spring:
+  application:
+    name: ob-security-gateway
+
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
+  kafka:
+    bootstrap-servers: localhost:9094
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        spring.json.add.type.headers: false
+
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: core-banking-route
+              uri: forward:/mock-core
+              predicates:
+                - Path=/api/v1/**
+              filters:
+                - SetPath=/mock-core

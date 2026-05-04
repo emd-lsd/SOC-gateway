@@ -1,0 +1,72 @@
+services:
+  # 1. PostgreSQL
+  postgres:
+    image: postgres:15-alpine
+    container_name: ob-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: soc_admin
+      POSTGRES_PASSWORD: soc_password
+      POSTGRES_DB: openbanking_soc
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+
+  # 2. Redis
+  redis:
+    image: redis:7-alpine
+    container_name: ob-redis
+    restart: always
+    ports:
+      - "6379:6379"
+
+  # 3. Apache Kafka (KRaft)
+  kafka:
+    image: bitnami/kafka:latest
+    container_name: ob-kafka
+    restart: always
+    environment:
+      - KAFKA_CFG_NODE_ID=0
+      - KAFKA_CFG_PROCESS_ROLES=controller,broker
+      - KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=0@kafka:9093
+      - KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      - KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      - KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
+      - KAFKA_CFG_INTER_BROKER_LISTENER_NAME=PLAINTEXT
+      - ALLOW_PLAINTEXT_LISTENER=yes
+    ports:
+      - "9094:9094"
+
+  # 4. Ollama (LLM Server)
+  ollama:
+#    image: ollama/ollama:latest
+    image: alpine:latest
+    container_name: ob-ollama
+    restart: unless-stopped
+
+    # Заглушка, чтобы контейнер жил, но ничего не ел
+    command: [ "sh", "-c", "while true; do sleep 60; done" ]
+
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+  # 5. Kafka UI
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: ob-kafka-ui
+    restart: always
+    ports:
+      - "8090:8080"
+    environment:
+      - KAFKA_CLUSTERS_0_NAME=Local-Cluster
+      - KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS=kafka:9092
+    depends_on:
+      - kafka
+
+volumes:
+  pg_data:
+  ollama_data:
