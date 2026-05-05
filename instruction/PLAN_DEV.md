@@ -68,27 +68,48 @@
 
 **Название модуля:** **soc-decision-engine** **(или** **soc-backend**) (Spring Boot)
 
+Подробная аналитика этапа: `ANALYTICS_STAGE_4.md`.
+
 * **Подключение к данным:**
 
-- [ ] **Настроить JPA/Hibernate для PostgreSQL (создать сущности** **Incident**, **AiVerdict**, **TppProfile**).
-- [ ] **Настроить Kafka-консьюмер для чтения из топика** **security-incidents**.
+- [ ] **Создать отдельный модуль** **soc-decision-engine** **как самостоятельное Spring Boot приложение, не смешивая его с gateway.**
+- [ ] **Зафиксировать конфигурацию модуля в** **application.yaml**: Kafka, PostgreSQL, Redis, LLM provider, режим decision engine.
+- [ ] **Добавить Flyway-миграции для PostgreSQL.**
+- [ ] **Настроить JPA/Hibernate для PostgreSQL и создать сущности по PDF-схеме:** **Role**, **User**, **TppRegistry**, **TppHistoricalProfile**, **Incident**, **AiVerdict**, **AutomatedResponse**, **SocAuditLog**.
+- [ ] **Настроить Kafka-консьюмер для чтения из топика** **security-incidents** **с идемпотентностью по** **incident_id**.
+- [ ] **Сохранять raw incident JSON и нормализованные поля инцидента в PostgreSQL.**
 
 * **Интеграция с LLM (Внешнее API):**
 
 - [ ] **Подключить Spring AI.**
-- [ ] **Важно:** **Настроить клиент для похода во внешнее API (например, OpenAI-совместимое API: Groq / Mistral / proxy), так как локальная Ollama отключена.**
-- [ ] **Сформировать** **PromptTemplate** **со схемой** **Structured Output**.
+- [ ] **Важно:** **Настроить внешний OpenAI-compatible или Mistral-compatible API-клиент, так как локальная Ollama отключена для экономии памяти.**
+- [ ] **Сделать интерфейс** **LlmDecisionClient**, **чтобы не привязывать бизнес-логику к одному провайдеру.**
+- [ ] **Реализовать режим** **mock-llm** **в конфигурации: имитация внешнего API с заранее сформированным Structured Output по значениям инцидента.**
+- [ ] **Реализовать обязательный** **rule-based fallback** **для smoke-тестов без API-ключа.**
+- [ ] **Реализовать паттерн Strategy для prompt-контекста:** **PromptStrategy**, **BolaPromptStrategy**, **DefaultPromptStrategy**, скелет **BflaPromptStrategy** под будущую метрику.
+- [ ] **Сформировать** **PromptTemplate** **со схемой Structured Output для вердикта: risk_level, confidence_score, attack_type, recommended_action, block_ttl_seconds, reasoning_summary.**
+- [ ] **Добавить строгую валидацию structured output и fallback-поведение при невалидном JSON.**
 
 * **Принятие решений (AI-as-a-Judge):**
 
 - [ ] **Получив инцидент из Kafka -> сохранить в БД -> отправить контекст в LLM.**
 - [ ] **Получить JSON-вердикт -> сохранить в БД.**
-- [ ] **Если риск CRITICAL -> записать токен в Redis для блокировки на шлюзе.**
+- [ ] **Создать запись** **AutomatedResponse** **для предложенной или выполненной реакции, отделив ее от AI-вердикта.**
+- [ ] **Если риск CRITICAL и confidence_score >= порога -> записать ключ** **block:tpp:{id}** **в Redis с TTL.**
+- [ ] **Обновлять статус инцидента:** **RECEIVED**, **VERDICT_READY**, **BLOCKED**, **LLM_FAILED**, **FALSE_POSITIVE**.
+- [ ] **Писать audit log для автоматической блокировки и ручных действий.**
 
 * **API для Фронтенда (То, что мы забыли явно выделить):**
 
 - [ ] **Разработать REST-контроллеры (**/api/incidents**,** **/api/incidents/{id}/false-positive**).
+- [ ] **Добавить ручные endpoints:** **/api/incidents/{id}/block**, **/api/tpp/{tppId}/unblock**, **/api/tpp/{tppId}/status**.
 - [ ] **Настроить WebSockets** **(**/ws/incidents**), чтобы при появлении нового инцидента фронтенд мгновенно получал уведомление без перезагрузки страницы.**
+
+* **Тестирование и smoke:**
+
+- [ ] **Покрыть unit-тестами rule-based decision, validation structured output, Redis key/TTL, idempotency.**
+- [ ] **Подготовить smoke-скрипт** **src/test/resources/smoke-soc-decision-engine.ps1**.
+- [ ] **Подтвердить полный контур:** **traffic-generator -> gateway -> raw-api-logs -> Flink -> security-incidents -> soc-decision-engine -> Redis -> gateway 403**.
 
 #### Этап 5: Визуализация (SOC Dashboard)
 

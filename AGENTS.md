@@ -54,6 +54,7 @@ Flink уже связан с gateway через Kafka topic `raw-api-logs`. По
 - Java unit/integration tests для gateway-слоя.
 - README с командами запуска и проверки.
 - Аналитика этапа 3 по Apache Flink: `ANALYTICS_STAGE_3.md`.
+- Аналитика этапа 4 по AI Decision Service: `ANALYTICS_STAGE_4.md`.
 - Отдельный Maven-проект `flink-anomaly-detector`.
 - Unit-тесты и shaded jar для Flink anomaly detector.
 
@@ -69,6 +70,7 @@ pom.xml
 README.md
 AGENTS.md
 ANALYTICS_STAGE_3.md
+ANALYTICS_STAGE_4.md
 instruction/
   CONTEXT.md
   ARCHITECTURE.md
@@ -510,3 +512,6 @@ security.audit.kafka-topic-auto-create=false
 - Redis-команды блокировки по вердиктам;
 - REST/WS API;
 - SOC frontend.
+
+Перед реализацией этапа 4 использовать `ANALYTICS_STAGE_4.md`: там зафиксированы границы `soc-decision-engine`, схема PostgreSQL, контракты structured verdict, LLM/API варианты, rule-based fallback и smoke-критерии полного контура.
+Аналитика этапа 4 сверена с PDF-разделами 2.3.3, 2.3.4, 2.4.4 и 2.5: в модель данных возвращены `roles`, `users`, `tpp_historical_profiles`, `automated_responses`; также подтвержден паттерн Strategy для `BolaPromptStrategy`/`BflaPromptStrategy` и добавлен режим `mock-llm` для работы без внешнего API-ключа.

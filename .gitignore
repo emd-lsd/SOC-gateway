@@ -39,3 +39,4 @@ __pycache__/
 
 /instruction/**
 /dump/**
+/.env-llm

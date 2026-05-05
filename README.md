@@ -6,6 +6,8 @@
 
 Реализован этап 2 из `instruction/PLAN_DEV.md`: слой сбора данных.
 Базовая реализация этапа 3 вынесена в `flink-anomaly-detector/`; аналитика этапа: [ANALYTICS_STAGE_3.md](ANALYTICS_STAGE_3.md).
+Подготовлена аналитика этапа 4 для будущего AI Decision Service: [ANALYTICS_STAGE_4.md](ANALYTICS_STAGE_4.md).
+Этап 4 сверялся с PDF-проектированием: модель данных расширена до `roles/users/tpp_historical_profiles/automated_responses`, а для LLM предусмотрены режимы `mock-llm`, `rule-based` и внешний provider.
 
 Готово:
 - Docker-инфраструктура: PostgreSQL, Redis, Kafka KRaft, Kafka UI, заглушка Ollama.
@@ -77,10 +79,14 @@ docker compose ps
 java -jar flink-anomaly-detector\target\flink-anomaly-detector-0.0.1-SNAPSHOT.jar
 ```
 
-Быстрый локальный запуск с короткими окнами, чтобы не ждать боевые `PT5M/PT1M`:
+Быстрый локальный запуск с короткими окнами, чтобы не ждать боевые `PT5M/PT1M - PT30S/PT10S`:
 
 ```powershell
 java -jar flink-anomaly-detector\target\flink-anomaly-detector-0.0.1-SNAPSHOT.jar --window-size=PT30S --window-slide=PT10S --min-history-windows=3 --history-capacity=20 --min-absolute-increase=5 --watermark-out-of-orderness=PT1S
+```
+Быстрый локальный запуск с короткими окнами `PT20S/PT10S`:
+```powershell
+java -jar flink-anomaly-detector\target\flink-anomaly-detector-0.0.1-SNAPSHOT.jar --window-size=PT20S --window-slide=PT10S --min-history-windows=2 --history-capacity=10 --min-absolute-increase=5 --watermark-out-of-orderness=PT1S --starting-offsets=latest --group-id=flink-manual-test-1
 ```
 
 5. Запустить traffic generator в третьем терминале:
