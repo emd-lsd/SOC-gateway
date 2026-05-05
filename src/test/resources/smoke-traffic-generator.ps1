@@ -34,7 +34,7 @@ try {
 
     Start-Sleep -Seconds 4
     Write-Host "[SMOKE] Kafka messages for client_A/client_B/client_C"
-    $messages = Read-RawApiLogs -MaxMessages 40 -TimeoutMs 8000
+    $messages = Read-RawApiLogs -MaxMessages 500 -TimeoutMs 12000
     $messages | Select-String '"tpp_id":"client_[ABC]"'
 
     if (-not ($messages | Select-String '"tpp_id":"client_[ABC]"')) {

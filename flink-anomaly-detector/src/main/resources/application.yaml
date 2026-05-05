@@ -1,0 +1,30 @@
+flink-anomaly-detector:
+  runtime:
+    parallelism: 1
+    checkpoint-interval: "PT5S"
+
+  kafka:
+    # From host machine Docker Kafka listener. For jobs launched inside Docker network use kafka:9092.
+    bootstrap-servers: "localhost:9094"
+    input-topic: "raw-api-logs"
+    output-topic: "security-incidents"
+    group-id: "flink-anomaly-detector"
+    # latest for normal runtime, earliest is useful for deterministic smoke checks with a unique group id.
+    starting-offsets: "latest"
+
+  window:
+    # Production profile from the ВКР design: PT5M / PT1M.
+    size: "PT5M"
+    slide: "PT1M"
+    watermark-out-of-orderness: "PT10S"
+
+  state:
+    ttl: "PT6H"
+    history-capacity: 60
+    min-history-windows: 5
+
+  detection:
+    threshold: 3.5
+    min-absolute-increase: 10.0
+    max-recent-endpoints: 20
+    successful-responses-only: true

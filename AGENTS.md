@@ -28,10 +28,20 @@ TPP traffic -> Spring Cloud Gateway -> Kafka raw-api-logs -> Flink -> Kafka secu
 ```
 
 На текущем этапе реализован слой сбора данных: gateway, Redis-enforcer, Kafka wire tap и генератор синтетического трафика.
+Также добавлен базовый модуль потоковой аналитики Flink для этапа 3.
+
+Фактическая интеграция сейчас:
+
+```text
+traffic-generator -> Gateway -> Kafka raw-api-logs -> Flink anomaly detector -> Kafka security-incidents
+Redis block keys -> Gateway
+```
+
+Flink уже связан с gateway через Kafka topic `raw-api-logs`. Полный контур реагирования пока не замкнут: `security-incidents` еще не обрабатывается AI Decision Service, и Flink сам не пишет Redis-ключи блокировок.
 
 ## 2. Текущее состояние
 
-Выполнен этап 2 из `instruction/PLAN_DEV.md`.
+Выполнен этап 2 из `instruction/PLAN_DEV.md`. Основная реализация этапа 3 готова и проверена на поднятой Docker-инфраструктуре.
 
 Готово:
 - Docker-инфраструктура: PostgreSQL, Redis, Kafka KRaft, Kafka UI, заглушка Ollama.
@@ -44,6 +54,10 @@ TPP traffic -> Spring Cloud Gateway -> Kafka raw-api-logs -> Flink -> Kafka secu
 - Java unit/integration tests для gateway-слоя.
 - README с командами запуска и проверки.
 - Аналитика этапа 3 по Apache Flink: `ANALYTICS_STAGE_3.md`.
+- Отдельный Maven-проект `flink-anomaly-detector`.
+- Unit-тесты и shaded jar для Flink anomaly detector.
+
+Текущий результат этапа 3: BOLA-детекция работает как отдельный JVM-процесс, читает реальные gateway-события из `raw-api-logs` и публикует технические инциденты в `security-incidents`. Автоматическая блокировка по этим инцидентам будет реализовываться следующим модулем.
 
 ## 3. Структура репозитория
 
@@ -73,12 +87,25 @@ src/test/resources/
   smoke-gateway.ps1
   smoke-traffic-generator.ps1
   smoke-blocked-generator.ps1
+  smoke-flink-anomaly-detector.ps1
 src/test/java/com/obsecuritygateway/
   ObSecurityGatewayApplicationTests.java
   ObSecurityGatewayIntegrationTest.java
   dto/RawApiLogDtoTest.java
   filter/SecurityAuditGlobalFilterTest.java
   service/RawApiLogProducerTest.java
+flink-anomaly-detector/
+  pom.xml
+  src/main/java/com/obsecuritygateway/flink/
+    config/AnomalyDetectorConfig.java
+    job/AnomalyDetectorJob.java
+    job/AnomalyDetectionProcessFunction.java
+    job/UniqueAccountsWindowFunction.java
+    model/
+    serde/
+    service/
+    util/
+  src/test/java/com/obsecuritygateway/flink/
 traffic-generator/
   requirements.txt
   traffic_generator.py
@@ -227,6 +254,33 @@ DTO: `RawApiLogDto`.
 
 Это нужно из-за связки Spring Boot 4 / Spring Kafka, где Kafka serializer ожидает Jackson 2 API.
 
+Kafka topic: `security-incidents`.
+
+Публикуется Flink-модулем при детекции BOLA-всплеска.
+
+Формат:
+
+```json
+{
+  "incident_id": "uuid",
+  "tpp_id": "client_A",
+  "timestamp": "2026-05-05T10:05:00Z",
+  "window_start": "2026-05-05T10:00:00Z",
+  "window_end": "2026-05-05T10:05:00Z",
+  "tripped_metric": "Unique_Account_IDs_Count",
+  "baseline_median": 13.0,
+  "baseline_mad": 1.0,
+  "current_window_value": 89.0,
+  "calculated_robust_z_score": 51.26,
+  "threshold": 3.5,
+  "algorithm": "ROBUST_Z_SCORE_MEDIAN_MAD",
+  "history_windows_count": 12,
+  "recent_endpoints_accessed": ["/api/v1/accounts/102"]
+}
+```
+
+`incident_id` формируется детерминированно по `tpp_id + metric + window_start + window_end`. Это нужно для идемпотентного сохранения на следующем этапе. KafkaSink в прототипе использует `DeliveryGuarantee.NONE`, чтобы локальный standalone smoke не плодил повтор одной и той же записи на checkpoint.
+
 ## 8. Интеграции
 
 ### Redis
@@ -302,6 +356,37 @@ pip install -r requirements.txt
 python traffic_generator.py
 ```
 
+### Полный локальный workflow
+
+Для реального ручного прогона всей текущей связки:
+
+```powershell
+docker compose up -d
+.\mvnw.cmd spring-boot:run
+```
+
+В отдельном терминале:
+
+```powershell
+.\mvnw.cmd -f .\flink-anomaly-detector\pom.xml package -DskipTests
+java -jar flink-anomaly-detector\target\flink-anomaly-detector-0.0.1-SNAPSHOT.jar --window-size=PT30S --window-slide=PT10S --min-history-windows=3 --history-capacity=20 --min-absolute-increase=5 --watermark-out-of-orderness=PT1S
+```
+
+В третьем терминале:
+
+```powershell
+python traffic-generator\traffic_generator.py --gateway-url http://localhost:8080 --attack-min-interval 1 --attack-max-interval 1 --attack-min-requests 20 --attack-max-requests 30
+```
+
+Проверка результатов:
+
+```powershell
+docker exec ob-kafka kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic raw-api-logs --from-beginning --max-messages 20 --timeout-ms 8000
+docker exec ob-kafka kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic security-incidents --from-beginning --max-messages 10 --timeout-ms 15000
+```
+
+Для обычной работы Flink можно запускать без CLI-переопределений: тогда используются настройки из `flink-anomaly-detector/src/main/resources/application.yaml` с окнами `PT5M/PT1M`.
+
 ### Smoke scripts
 
 Скрипты лежат в `src/test/resources`.
@@ -343,6 +428,31 @@ powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-gateway.ps
 
 Java-тесты не требуют Docker. Smoke-скрипты требуют Docker.
 
+### Flink tests
+
+Команды:
+
+```powershell
+.\mvnw.cmd -f .\flink-anomaly-detector\pom.xml test
+.\mvnw.cmd -f .\flink-anomaly-detector\pom.xml package -DskipTests
+```
+
+Покрытие:
+- расчет median/MAD/Robust Z-Score;
+- fallback при `MAD = 0`;
+- извлечение account id из `/api/v1/accounts/{id}`;
+- cold start профиля;
+- запрет добавления аномального окна в baseline;
+- JSON-контракт `security-incidents`.
+
+### Flink smoke
+
+Требует поднятые контейнеры. Скрипт запускает Flink job с короткими окнами и сам пишет тестовые события в Kafka:
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-flink-anomaly-detector.ps1
+```
+
 ## 10. Особенности реализации
 
 1. Gateway route настроен через новый namespace Spring Cloud Gateway 5:
@@ -373,27 +483,28 @@ security.audit.kafka-topic-auto-create=false
 
 6. `README.md` содержит пользовательские команды, а этот файл хранит более архитектурный контекст.
 
+7. Flink-модуль сделан отдельным Maven-проектом, а не частью gateway. Это снижает связанность и позволяет запускать потоковую аналитику отдельным JVM-процессом.
+
+8. Для BOLA MVP учитываются только успешные `2xx` события, чтобы уже заблокированный `403` трафик не искажал профиль.
+
+9. Аномальное окно не добавляется в историю профиля. Это соответствует проектной логике защиты baseline от отравления.
+
+10. Конфигурация Flink-модуля зафиксирована в `flink-anomaly-detector/src/main/resources/application.yaml`. Порядок переопределения: `application.yaml -> environment variables -> CLI arguments`. Для внешнего файла используется `--config=path\to\application.yaml`. Для локального прототипа по умолчанию стоит `parallelism: 1`, чтобы event-time watermark не зависал на пустых source-subtasks и чтобы не раздувать нагрузку на слабом компьютере.
+
 ## 11. Известные ограничения
 
 - Gateway сейчас не делает реальную авторизацию TPP; `X-TPP-ID` является тестовым идентификатором.
 - Mock backend всегда возвращает успешный ответ и не моделирует реальную банковскую бизнес-логику.
-- BOLA пока только генерируется как трафик; детекция будет реализована на этапе Flink.
+- BOLA-детекция реализована в Flink-модуле и проверена smoke-прогоном через Kafka.
+- Topic `security-incidents` пока является конечной точкой этапа 3: AI Decision Service еще не читает инциденты и не пишет Redis-блокировки.
+- Автоматическая блокировка TPP по результатам Flink пока отсутствует; Redis-блокировки создаются вручную или будут создаваться будущим AI Decision Service.
 - PostgreSQL и Ollama пока не задействованы приложением.
 - Kafka topic читается smoke-скриптами с начала, поэтому в выводе могут быть старые сообщения.
 - `ripgrep` в текущем окружении недоступен; для поиска использовались PowerShell-команды.
 
 ## 12. Следующие этапы
 
-Следующий большой модуль по `instruction/PLAN_DEV.md`: `flink-anomaly-detector`.
-
-Ожидаемая логика:
-- читать `raw-api-logs`;
-- группировать поток по `tpp_id`;
-- считать метрики по окнам;
-- реализовать Robust Z-Score;
-- генерировать технические инциденты в Kafka topic `security-incidents`.
-
-После Flink:
+Следующий большой модуль:
 - AI Decision Service;
 - PostgreSQL persistence;
 - Redis-команды блокировки по вердиктам;
