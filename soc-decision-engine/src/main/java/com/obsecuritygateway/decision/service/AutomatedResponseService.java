@@ -1,0 +1,112 @@
+package com.obsecuritygateway.decision.service;
+
+import com.obsecuritygateway.decision.config.SocDecisionProperties;
+import com.obsecuritygateway.decision.entity.AiVerdictEntity;
+import com.obsecuritygateway.decision.entity.AutomatedResponseEntity;
+import com.obsecuritygateway.decision.entity.IncidentEntity;
+import com.obsecuritygateway.decision.enums.AuditAction;
+import com.obsecuritygateway.decision.enums.IncidentStatus;
+import com.obsecuritygateway.decision.enums.RecommendedAction;
+import com.obsecuritygateway.decision.enums.ResponseAction;
+import com.obsecuritygateway.decision.enums.ResponseSource;
+import com.obsecuritygateway.decision.enums.ResponseStatus;
+import com.obsecuritygateway.decision.enums.RiskLevel;
+import com.obsecuritygateway.decision.enums.TppStatus;
+import com.obsecuritygateway.decision.repository.AutomatedResponseRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+@Service
+public class AutomatedResponseService {
+
+    private final AutomatedResponseRepository repository;
+    private final SocDecisionProperties properties;
+    private final RedisBlockService redisBlockService;
+    private final IncidentService incidentService;
+    private final TppRegistryService tppRegistryService;
+    private final AuditService auditService;
+
+    public AutomatedResponseService(AutomatedResponseRepository repository,
+                                    SocDecisionProperties properties,
+                                    RedisBlockService redisBlockService,
+                                    IncidentService incidentService,
+                                    TppRegistryService tppRegistryService,
+                                    AuditService auditService) {
+        this.repository = repository;
+        this.properties = properties;
+        this.redisBlockService = redisBlockService;
+        this.incidentService = incidentService;
+        this.tppRegistryService = tppRegistryService;
+        this.auditService = auditService;
+    }
+
+    @Transactional
+    public Optional<AutomatedResponseEntity> createForVerdict(IncidentEntity incident, AiVerdictEntity verdict) {
+        Optional<AutomatedResponseEntity> existing = repository.findByIncidentId(incident.getId());
+        if (existing.isPresent()) {
+            return existing;
+        }
+        if (!shouldBlock(verdict)) {
+            incidentService.updateStatus(incident, IncidentStatus.VERDICT_READY);
+            return Optional.empty();
+        }
+
+        Instant now = Instant.now();
+        Duration ttl = Duration.ofSeconds(verdict.getBlockTtlSeconds() == null || verdict.getBlockTtlSeconds() <= 0
+                ? properties.getDecision().getBlockTtl().toSeconds()
+                : verdict.getBlockTtlSeconds());
+        AutomatedResponseEntity response = new AutomatedResponseEntity();
+        response.setId(UUID.randomUUID());
+        response.setIncident(incident);
+        response.setActionTaken(ResponseAction.IMMEDIATE_BLOCK);
+        response.setBlockTtlSec((int) ttl.toSeconds());
+        response.setSource(sourceForMode());
+        response.setReason(verdict.getReasoningSummary());
+        response.setCreatedAt(now);
+
+        if (properties.getDecision().isRequireHumanApprovalForBlock()) {
+            response.setStatus(ResponseStatus.PROPOSED);
+            incidentService.updateStatus(incident, IncidentStatus.RESPONSE_PROPOSED);
+            auditService.logSystemAction(incident, incident.getTpp(), AuditAction.AUTO_BLOCK_PROPOSED, "Automatic block proposed", Map.of("response_id", response.getId().toString()));
+        } else {
+            String redisKey = redisBlockService.block(incident.getTpp().getClientId(), incident.getIncidentId(), response.getId().toString(), response.getReason(), ttl);
+            response.setRedisKey(redisKey);
+            response.setStatus(ResponseStatus.EXECUTED);
+            response.setExecutedAt(now);
+            response.setExpiresAt(now.plus(ttl));
+            tppRegistryService.updateStatus(incident.getTpp(), TppStatus.BLOCKED);
+            incidentService.updateStatus(incident, IncidentStatus.BLOCKED);
+            auditService.logSystemAction(incident, incident.getTpp(), AuditAction.AUTO_BLOCK_CREATED, "Automatic block executed", Map.of(
+                    "response_id", response.getId().toString(),
+                    "redis_key", redisKey,
+                    "ttl_seconds", ttl.toSeconds()
+            ));
+        }
+
+        return Optional.of(repository.save(response));
+    }
+
+    private boolean shouldBlock(AiVerdictEntity verdict) {
+        return verdict.getRecommendedAction() == RecommendedAction.IMMEDIATE_BLOCK
+                && verdict.getRiskLevel().ordinal() >= RiskLevel.CRITICAL.ordinal()
+                && verdict.getConfidenceScore().compareTo(BigDecimal.valueOf(properties.getDecision().getBlockMinConfidence())) >= 0;
+    }
+
+    private ResponseSource sourceForMode() {
+        String mode = properties.getDecision().getMode();
+        if ("mock-llm".equalsIgnoreCase(mode)) {
+            return ResponseSource.MOCK_LLM;
+        }
+        if ("rule-based".equalsIgnoreCase(mode)) {
+            return ResponseSource.RULE_BASED;
+        }
+        return ResponseSource.AI;
+    }
+}

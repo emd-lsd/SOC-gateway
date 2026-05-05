@@ -5,6 +5,8 @@ PROVIDERS:
    https://openrouter.ai/docs/quickstart
    https://openrouter.ai/docs/guides/overview/models
 
+
+
 models:
 
 gpt-oss-120b:free, OpenInference (Provider?), интерфейс работы через openai.

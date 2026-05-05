@@ -72,44 +72,44 @@
 
 * **Подключение к данным:**
 
-- [ ] **Создать отдельный модуль** **soc-decision-engine** **как самостоятельное Spring Boot приложение, не смешивая его с gateway.**
-- [ ] **Зафиксировать конфигурацию модуля в** **application.yaml**: Kafka, PostgreSQL, Redis, LLM provider, режим decision engine.
-- [ ] **Добавить Flyway-миграции для PostgreSQL.**
-- [ ] **Настроить JPA/Hibernate для PostgreSQL и создать сущности по PDF-схеме:** **Role**, **User**, **TppRegistry**, **TppHistoricalProfile**, **Incident**, **AiVerdict**, **AutomatedResponse**, **SocAuditLog**.
-- [ ] **Настроить Kafka-консьюмер для чтения из топика** **security-incidents** **с идемпотентностью по** **incident_id**.
-- [ ] **Сохранять raw incident JSON и нормализованные поля инцидента в PostgreSQL.**
+- [x] **Создать отдельный модуль** **soc-decision-engine** **как самостоятельное Spring Boot приложение, не смешивая его с gateway.**
+- [x] **Зафиксировать конфигурацию модуля в** **application.yaml**: Kafka, PostgreSQL, Redis, LLM provider, режим decision engine.
+- [x] **Добавить Flyway-миграции для PostgreSQL.**
+- [x] **Настроить JPA/Hibernate для PostgreSQL и создать сущности по PDF-схеме:** **Role**, **User**, **TppRegistry**, **TppHistoricalProfile**, **Incident**, **AiVerdict**, **AutomatedResponse**, **SocAuditLog**.
+- [x] **Настроить Kafka-консьюмер для чтения из топика** **security-incidents** **с идемпотентностью по** **incident_id**.
+- [x] **Сохранять raw incident JSON и нормализованные поля инцидента в PostgreSQL.**
 
 * **Интеграция с LLM (Внешнее API):**
 
-- [ ] **Подключить Spring AI.**
-- [ ] **Важно:** **Настроить внешний OpenAI-compatible или Mistral-compatible API-клиент, так как локальная Ollama отключена для экономии памяти.**
-- [ ] **Сделать интерфейс** **LlmDecisionClient**, **чтобы не привязывать бизнес-логику к одному провайдеру.**
-- [ ] **Реализовать режим** **mock-llm** **в конфигурации: имитация внешнего API с заранее сформированным Structured Output по значениям инцидента.**
-- [ ] **Реализовать обязательный** **rule-based fallback** **для smoke-тестов без API-ключа.**
-- [ ] **Реализовать паттерн Strategy для prompt-контекста:** **PromptStrategy**, **BolaPromptStrategy**, **DefaultPromptStrategy**, скелет **BflaPromptStrategy** под будущую метрику.
-- [ ] **Сформировать** **PromptTemplate** **со схемой Structured Output для вердикта: risk_level, confidence_score, attack_type, recommended_action, block_ttl_seconds, reasoning_summary.**
-- [ ] **Добавить строгую валидацию structured output и fallback-поведение при невалидном JSON.**
+- [ ] **Подключить Spring AI.** На текущей реализации вместо Spring AI добавлен официальный OpenAI Java SDK `com.openai:openai-java`; Spring AI оставлен как возможная замена после выбора провайдера.
+- [x] **Важно:** **Настроить внешний OpenAI-compatible или Mistral-compatible API-клиент, так как локальная Ollama отключена для экономии памяти.**
+- [x] **Сделать интерфейс** **LlmDecisionClient**, **чтобы не привязывать бизнес-логику к одному провайдеру.**
+- [x] **Реализовать режим** **mock-llm** **в конфигурации: имитация внешнего API с заранее сформированным Structured Output по значениям инцидента.**
+- [x] **Реализовать обязательный** **rule-based fallback** **для smoke-тестов без API-ключа.**
+- [x] **Реализовать паттерн Strategy для prompt-контекста:** **PromptStrategy**, **BolaPromptStrategy**, **DefaultPromptStrategy**, скелет **BflaPromptStrategy** под будущую метрику.
+- [x] **Сформировать** **PromptTemplate** **со схемой Structured Output для вердикта: risk_level, confidence_score, attack_type, recommended_action, block_ttl_seconds, reasoning_summary.**
+- [x] **Добавить строгую валидацию structured output и fallback-поведение при невалидном JSON.**
 
 * **Принятие решений (AI-as-a-Judge):**
 
-- [ ] **Получив инцидент из Kafka -> сохранить в БД -> отправить контекст в LLM.**
-- [ ] **Получить JSON-вердикт -> сохранить в БД.**
-- [ ] **Создать запись** **AutomatedResponse** **для предложенной или выполненной реакции, отделив ее от AI-вердикта.**
-- [ ] **Если риск CRITICAL и confidence_score >= порога -> записать ключ** **block:tpp:{id}** **в Redis с TTL.**
-- [ ] **Обновлять статус инцидента:** **RECEIVED**, **VERDICT_READY**, **BLOCKED**, **LLM_FAILED**, **FALSE_POSITIVE**.
-- [ ] **Писать audit log для автоматической блокировки и ручных действий.**
+- [x] **Получив инцидент из Kafka -> сохранить в БД -> отправить контекст в LLM.**
+- [x] **Получить JSON-вердикт -> сохранить в БД.**
+- [x] **Создать запись** **AutomatedResponse** **для предложенной или выполненной реакции, отделив ее от AI-вердикта.**
+- [x] **Если риск CRITICAL и confidence_score >= порога -> записать ключ** **block:tpp:{id}** **в Redis с TTL.**
+- [x] **Обновлять статус инцидента:** **RECEIVED**, **VERDICT_READY**, **BLOCKED**, **LLM_FAILED**, **FALSE_POSITIVE**.
+- [x] **Писать audit log для автоматической блокировки и ручных действий.**
 
 * **API для Фронтенда (То, что мы забыли явно выделить):**
 
-- [ ] **Разработать REST-контроллеры (**/api/incidents**,** **/api/incidents/{id}/false-positive**).
-- [ ] **Добавить ручные endpoints:** **/api/incidents/{id}/block**, **/api/tpp/{tppId}/unblock**, **/api/tpp/{tppId}/status**.
-- [ ] **Настроить WebSockets** **(**/ws/incidents**), чтобы при появлении нового инцидента фронтенд мгновенно получал уведомление без перезагрузки страницы.**
+- [x] **Разработать REST-контроллеры (**/api/incidents**,** **/api/incidents/{id}/false-positive**).
+- [ ] **Добавить ручные endpoints:** **/api/incidents/{id}/block**, **/api/tpp/{tppId}/unblock**, **/api/tpp/{tppId}/status**. Реализованы `/api/tpp/{tppId}/unblock` и `/api/tpp/{tppId}/status`; ручное подтверждение block будет уточняться вместе с фронтом и ролевой моделью.
+- [x] **Настроить WebSockets** **(**/ws/incidents**), чтобы при появлении нового инцидента фронтенд мгновенно получал уведомление без перезагрузки страницы.**
 
 * **Тестирование и smoke:**
 
-- [ ] **Покрыть unit-тестами rule-based decision, validation structured output, Redis key/TTL, idempotency.**
-- [ ] **Подготовить smoke-скрипт** **src/test/resources/smoke-soc-decision-engine.ps1**.
-- [ ] **Подтвердить полный контур:** **traffic-generator -> gateway -> raw-api-logs -> Flink -> security-incidents -> soc-decision-engine -> Redis -> gateway 403**.
+- [x] **Покрыть unit-тестами rule-based decision, validation structured output, Redis key/TTL, idempotency.**
+- [x] **Подготовить smoke-скрипт** **src/test/resources/smoke-soc-decision-engine.ps1**.
+- [x] **Подтвердить полный контур:** **traffic-generator/gateway traffic -> gateway -> raw-api-logs -> Flink -> security-incidents -> soc-decision-engine -> Redis -> gateway 403**. Проверено скриптом **src/test/resources/smoke-full-contour.ps1** на контролируемых HTTP-запросах через gateway.
 
 #### Этап 5: Визуализация (SOC Dashboard)
 

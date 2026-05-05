@@ -1,0 +1,68 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: soc-decision-engine
+
+  datasource:
+    url: ${SOC_POSTGRES_URL:jdbc:postgresql://localhost:5432/openbanking_soc}
+    username: ${SOC_POSTGRES_USER:soc_admin}
+    password: ${SOC_POSTGRES_PASSWORD:soc_password}
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+
+  flyway:
+    enabled: true
+
+  data:
+    redis:
+      host: ${SOC_REDIS_HOST:localhost}
+      port: ${SOC_REDIS_PORT:6379}
+      repositories:
+        enabled: false
+
+  kafka:
+    bootstrap-servers: ${SOC_KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    consumer:
+      group-id: ${SOC_KAFKA_GROUP_ID:soc-decision-engine}
+      auto-offset-reset: ${SOC_KAFKA_AUTO_OFFSET_RESET:latest}
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+soc:
+  decision:
+    mode: ${SOC_DECISION_MODE:mock-llm}
+    block-threshold-risk: CRITICAL
+    block-min-confidence: ${SOC_BLOCK_MIN_CONFIDENCE:0.90}
+    block-ttl: ${SOC_BLOCK_TTL:PT1H}
+    fail-open-on-llm-error: false
+    require-human-approval-for-block: ${SOC_REQUIRE_HUMAN_APPROVAL_FOR_BLOCK:false}
+    critical-z-score: ${SOC_CRITICAL_Z_SCORE:3.5}
+    min-unique-accounts-increase: ${SOC_MIN_UNIQUE_ACCOUNTS_INCREASE:10}
+
+  kafka:
+    incidents-topic: ${SOC_INCIDENTS_TOPIC:security-incidents}
+    consumer-enabled: ${SOC_KAFKA_CONSUMER_ENABLED:true}
+
+  redis:
+    block-key-prefix: ${SOC_REDIS_BLOCK_KEY_PREFIX:block:tpp:}
+
+  llm:
+    provider: ${SOC_LLM_PROVIDER:openai-compatible}
+    base-url: ${SOC_LLM_BASE_URL:https://api.groq.com/openai/v1}
+    model: ${SOC_LLM_MODEL:llama-3.3-70b-versatile}
+    api-key: ${SOC_LLM_API_KEY:}
+    timeout: ${SOC_LLM_TIMEOUT:PT20S}
+    temperature: ${SOC_LLM_TEMPERATURE:0.0}
+
+  mock-llm:
+    enabled-delay: ${SOC_MOCK_LLM_DELAY:PT0.2S}
+    critical-confidence: ${SOC_MOCK_LLM_CRITICAL_CONFIDENCE:0.95}
+    medium-confidence: ${SOC_MOCK_LLM_MEDIUM_CONFIDENCE:0.70}

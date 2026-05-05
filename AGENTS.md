@@ -24,24 +24,23 @@
 Целевая архитектура строится вокруг событийного контура:
 
 ```text
-TPP traffic -> Spring Cloud Gateway -> Kafka raw-api-logs -> Flink -> Kafka security-incidents -> AI Decision Service -> Redis block keys -> Gateway
+TPP traffic -> Spring Cloud Gateway -> Kafka raw-api-logs -> Flink -> Kafka security-incidents -> SOC Decision Engine -> Redis block keys -> Gateway
 ```
 
-На текущем этапе реализован слой сбора данных: gateway, Redis-enforcer, Kafka wire tap и генератор синтетического трафика.
-Также добавлен базовый модуль потоковой аналитики Flink для этапа 3.
+На текущем этапе реализованы слой сбора данных, потоковая аналитика Flink и базовый SOC Decision Engine для этапа 4.
 
 Фактическая интеграция сейчас:
 
 ```text
-traffic-generator -> Gateway -> Kafka raw-api-logs -> Flink anomaly detector -> Kafka security-incidents
-Redis block keys -> Gateway
+traffic-generator -> Gateway -> Kafka raw-api-logs -> Flink anomaly detector -> Kafka security-incidents -> SOC Decision Engine -> PostgreSQL
+SOC Decision Engine -> Redis block keys -> Gateway
 ```
 
-Flink уже связан с gateway через Kafka topic `raw-api-logs`. Полный контур реагирования пока не замкнут: `security-incidents` еще не обрабатывается AI Decision Service, и Flink сам не пишет Redis-ключи блокировок.
+Flink связан с gateway через Kafka topic `raw-api-logs`. SOC Decision Engine связан с Flink через topic `security-incidents`, сохраняет решения в PostgreSQL и при CRITICAL-вердиктах пишет Redis-ключи блокировок.
 
 ## 2. Текущее состояние
 
-Выполнен этап 2 из `instruction/PLAN_DEV.md`. Основная реализация этапа 3 готова и проверена на поднятой Docker-инфраструктуре.
+Выполнены этап 2 и основная реализация этапа 3 из `instruction/PLAN_DEV.md`. Базовая программная часть этапа 4 готова в модуле `soc-decision-engine`; unit-тесты и сборка проходят, Flyway-миграции проверены на поднятом PostgreSQL.
 
 Готово:
 - Docker-инфраструктура: PostgreSQL, Redis, Kafka KRaft, Kafka UI, заглушка Ollama.
@@ -57,8 +56,12 @@ Flink уже связан с gateway через Kafka topic `raw-api-logs`. По
 - Аналитика этапа 4 по AI Decision Service: `ANALYTICS_STAGE_4.md`.
 - Отдельный Maven-проект `flink-anomaly-detector`.
 - Unit-тесты и shaded jar для Flink anomaly detector.
+- Отдельный Maven-проект `soc-decision-engine`.
+- Flyway-схема PostgreSQL для `roles`, `users`, `tpp_registry`, `tpp_historical_profiles`, `incidents`, `ai_verdicts`, `automated_responses`, `soc_audit_logs`.
+- Kafka consumer `security-incidents`, mock/rule-based/OpenAI-compatible decision clients, prompt Strategy, REST/WS API и Redis-блокировка.
+- OpenAI-compatible client реализован через официальный SDK `com.openai:openai-java`; режим по умолчанию остается `mock-llm`.
 
-Текущий результат этапа 3: BOLA-детекция работает как отдельный JVM-процесс, читает реальные gateway-события из `raw-api-logs` и публикует технические инциденты в `security-incidents`. Автоматическая блокировка по этим инцидентам будет реализовываться следующим модулем.
+Текущий результат этапа 4: при получении CRITICAL-инцидента SOC Decision Engine сохраняет инцидент, формирует structured verdict в режиме `mock-llm`, создает `automated_responses`, пишет audit log и Redis key `block:tpp:{id}`. Полный end-to-end smoke `Gateway -> raw-api-logs -> Flink -> security-incidents -> SOC Decision Engine -> Redis -> Gateway 403` успешно проверен на поднятой инфраструктуре.
 
 ## 3. Структура репозитория
 
@@ -108,6 +111,23 @@ flink-anomaly-detector/
     service/
     util/
   src/test/java/com/obsecuritygateway/flink/
+soc-decision-engine/
+  pom.xml
+  src/main/resources/
+    application.yaml
+    db/migration/V1__init_soc_decision_engine.sql
+  src/main/java/com/obsecuritygateway/socdecision/
+    config/
+    controller/
+    dto/
+    entity/
+    kafka/
+    llm/
+    notification/
+    prompt/
+    repository/
+    service/
+  src/test/java/com/obsecuritygateway/socdecision/
 traffic-generator/
   requirements.txt
   traffic_generator.py
@@ -283,6 +303,27 @@ Kafka topic: `security-incidents`.
 
 `incident_id` формируется детерминированно по `tpp_id + metric + window_start + window_end`. Это нужно для идемпотентного сохранения на следующем этапе. KafkaSink в прототипе использует `DeliveryGuarantee.NONE`, чтобы локальный standalone smoke не плодил повтор одной и той же записи на checkpoint.
 
+SOC Decision Engine читает `security-incidents` как raw JSON, сохраняет исходное событие в `incidents.raw_incident_json` и нормализует ключевые поля в отдельные колонки.
+
+Structured verdict хранится в `ai_verdicts`:
+
+```json
+{
+  "risk_level": "CRITICAL",
+  "confidence_score": 0.97,
+  "attack_type": "BOLA",
+  "recommended_action": "IMMEDIATE_BLOCK",
+  "block_ttl_seconds": 3600,
+  "reasoning_summary": "Mock LLM verdict: abnormal unique account fan-out detected."
+}
+```
+
+Автоматическая реакция хранится отдельно в `automated_responses`, чтобы не смешивать вывод LLM и фактически выполненное действие. Redis key для gateway:
+
+```text
+block:tpp:{tpp_id}
+```
+
 ## 8. Интеграции
 
 ### Redis
@@ -323,15 +364,25 @@ docker exec ob-kafka kafka-console-consumer.sh --bootstrap-server localhost:9092
 
 ### PostgreSQL
 
-Контейнер уже есть, но текущий gateway на этапе 2 PostgreSQL не использует.
+PostgreSQL используется модулем `soc-decision-engine`.
 
-Будет нужен на этапе AI Decision Service для хранения инцидентов, вердиктов и аудита.
+Flyway-миграция `soc-decision-engine/src/main/resources/db/migration/V1__init_soc_decision_engine.sql` создает таблицы:
+- `roles`;
+- `users`;
+- `tpp_registry`;
+- `tpp_historical_profiles`;
+- `incidents`;
+- `ai_verdicts`;
+- `automated_responses`;
+- `soc_audit_logs`.
+
+Gateway PostgreSQL напрямую не использует.
 
 ### Ollama
 
 Сейчас это Alpine-заглушка, чтобы не расходовать ресурсы слабого компьютера.
 
-Настоящая LLM-интеграция относится к будущему этапу AI Decision Service.
+Настоящая LLM-интеграция пока не включена. По умолчанию `soc-decision-engine` работает в режиме `mock-llm`; внешний OpenAI-compatible provider настраивается через `soc.llm.*` и `SOC_LLM_API_KEY`.
 
 ## 9. Запуск и smoke-проверки
 
@@ -377,6 +428,13 @@ java -jar flink-anomaly-detector\target\flink-anomaly-detector-0.0.1-SNAPSHOT.ja
 В третьем терминале:
 
 ```powershell
+.\mvnw.cmd -f .\soc-decision-engine\pom.xml package -DskipTests
+java -jar soc-decision-engine\target\soc-decision-engine-0.0.1-SNAPSHOT.jar --soc.decision.mode=mock-llm
+```
+
+В четвертом терминале:
+
+```powershell
 python traffic-generator\traffic_generator.py --gateway-url http://localhost:8080 --attack-min-interval 1 --attack-max-interval 1 --attack-min-requests 20 --attack-max-requests 30
 ```
 
@@ -385,6 +443,7 @@ python traffic-generator\traffic_generator.py --gateway-url http://localhost:808
 ```powershell
 docker exec ob-kafka kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic raw-api-logs --from-beginning --max-messages 20 --timeout-ms 8000
 docker exec ob-kafka kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic security-incidents --from-beginning --max-messages 10 --timeout-ms 15000
+docker exec ob-redis redis-cli GET block:tpp:client_A
 ```
 
 Для обычной работы Flink можно запускать без CLI-переопределений: тогда используются настройки из `flink-anomaly-detector/src/main/resources/application.yaml` с окнами `PT5M/PT1M`.
@@ -399,6 +458,8 @@ docker exec ob-kafka kafka-console-consumer.sh --bootstrap-server localhost:9092
 powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-gateway.ps1
 powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-traffic-generator.ps1
 powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-blocked-generator.ps1
+powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-soc-decision-engine.ps1
+powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-full-contour.ps1
 ```
 
 Скрипты:
@@ -447,12 +508,39 @@ Java-тесты не требуют Docker. Smoke-скрипты требуют 
 - запрет добавления аномального окна в baseline;
 - JSON-контракт `security-incidents`.
 
+### SOC Decision Engine tests
+
+Команда:
+
+```powershell
+.\mvnw.cmd -f .\soc-decision-engine\pom.xml test
+```
+
+Покрытие:
+- rule-based decision;
+- mock LLM mode;
+- OpenAI-compatible client компилируется через официальный OpenAI Java SDK;
+- structured verdict validation;
+- prompt strategy resolution;
+- Kafka payload normalization для BOM/whitespace;
+- Redis key/value/TTL;
+- lightweight Spring context без Docker, Kafka listener и Flyway.
+
 ### Flink smoke
 
 Требует поднятые контейнеры. Скрипт запускает Flink job с короткими окнами и сам пишет тестовые события в Kafka:
 
 ```powershell
 powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-flink-anomaly-detector.ps1
+```
+
+### Full contour smoke
+
+Требует поднятые `ob-postgres`, `ob-redis`, `ob-kafka`, `ob-kafka-ui`. Скрипт запускает временные gateway/Flink/SOC-процессы, использует изолированные Kafka topics, отправляет baseline и BOLA через gateway и проверяет итоговый `403`.
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-full-contour.ps1
+powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-full-contour.ps1 -DecisionMode rule-based
 ```
 
 ## 10. Особенности реализации
@@ -498,20 +586,20 @@ security.audit.kafka-topic-auto-create=false
 - Gateway сейчас не делает реальную авторизацию TPP; `X-TPP-ID` является тестовым идентификатором.
 - Mock backend всегда возвращает успешный ответ и не моделирует реальную банковскую бизнес-логику.
 - BOLA-детекция реализована в Flink-модуле и проверена smoke-прогоном через Kafka.
-- Topic `security-incidents` пока является конечной точкой этапа 3: AI Decision Service еще не читает инциденты и не пишет Redis-блокировки.
-- Автоматическая блокировка TPP по результатам Flink пока отсутствует; Redis-блокировки создаются вручную или будут создаваться будущим AI Decision Service.
-- PostgreSQL и Ollama пока не задействованы приложением.
+- Topic `security-incidents` уже читается `soc-decision-engine`, но полный end-to-end smoke этапа 4 еще нужно прогнать после подъема Kafka/Redis/Gateway/Flink.
+- Внешний LLM provider пока не подключен реальным API-ключом; рабочий режим по умолчанию `mock-llm`.
+- BFLA prompt strategy заложена как расширение, но Flink сейчас публикует только BOLA-метрику `Unique_Account_IDs_Count`.
+- PostgreSQL задействован `soc-decision-engine`; gateway PostgreSQL напрямую не использует.
+- Ollama остается заглушкой и не расходует память.
 - Kafka topic читается smoke-скриптами с начала, поэтому в выводе могут быть старые сообщения.
 - `ripgrep` в текущем окружении недоступен; для поиска использовались PowerShell-команды.
 
 ## 12. Следующие этапы
 
-Следующий большой модуль:
-- AI Decision Service;
-- PostgreSQL persistence;
-- Redis-команды блокировки по вердиктам;
-- REST/WS API;
-- SOC frontend.
+Ближайшие задачи:
+- прогнать полный smoke `traffic-generator -> gateway -> raw-api-logs -> Flink -> security-incidents -> soc-decision-engine -> Redis -> gateway 403`;
+- после выбора provider из `PROVIDERS.md` проверить реальный OpenAI-compatible LLM mode;
+- уточнить REST endpoints ручного approve/block вместе с фронтом и ролевой моделью;
+- перейти к SOC frontend.
 
-Перед реализацией этапа 4 использовать `ANALYTICS_STAGE_4.md`: там зафиксированы границы `soc-decision-engine`, схема PostgreSQL, контракты structured verdict, LLM/API варианты, rule-based fallback и smoke-критерии полного контура.
-Аналитика этапа 4 сверена с PDF-разделами 2.3.3, 2.3.4, 2.4.4 и 2.5: в модель данных возвращены `roles`, `users`, `tpp_historical_profiles`, `automated_responses`; также подтвержден паттерн Strategy для `BolaPromptStrategy`/`BflaPromptStrategy` и добавлен режим `mock-llm` для работы без внешнего API-ключа.
+Этап 4 реализовывался по `ANALYTICS_STAGE_4.md`: там зафиксированы границы `soc-decision-engine`, схема PostgreSQL, контракты structured verdict, LLM/API варианты, rule-based fallback и smoke-критерии полного контура. Аналитика этапа 4 сверена с PDF-разделами 2.3.3, 2.3.4, 2.4.4 и 2.5: в модель данных возвращены `roles`, `users`, `tpp_historical_profiles`, `automated_responses`; также подтвержден паттерн Strategy для `BolaPromptStrategy`/`BflaPromptStrategy` и добавлен режим `mock-llm` для работы без внешнего API-ключа.

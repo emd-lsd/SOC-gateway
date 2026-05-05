@@ -1,0 +1,13 @@
+package com.obsecuritygateway.decision.enums;
+
+public enum AuditAction {
+    INCIDENT_RECEIVED,
+    VERDICT_CREATED,
+    AUTO_BLOCK_CREATED,
+    AUTO_BLOCK_PROPOSED,
+    MANUAL_BLOCK_CONFIRMED,
+    FALSE_POSITIVE_MARKED,
+    TPP_UNBLOCKED,
+    INCIDENT_COMMENTED,
+    SETTINGS_CHANGED
+}

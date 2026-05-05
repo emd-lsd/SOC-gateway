@@ -6,7 +6,7 @@
 
 Реализован этап 2 из `instruction/PLAN_DEV.md`: слой сбора данных.
 Базовая реализация этапа 3 вынесена в `flink-anomaly-detector/`; аналитика этапа: [ANALYTICS_STAGE_3.md](ANALYTICS_STAGE_3.md).
-Подготовлена аналитика этапа 4 для будущего AI Decision Service: [ANALYTICS_STAGE_4.md](ANALYTICS_STAGE_4.md).
+Базовая реализация этапа 4 вынесена в `soc-decision-engine/`; аналитика этапа: [ANALYTICS_STAGE_4.md](ANALYTICS_STAGE_4.md).
 Этап 4 сверялся с PDF-проектированием: модель данных расширена до `roles/users/tpp_historical_profiles/automated_responses`, а для LLM предусмотрены режимы `mock-llm`, `rule-based` и внешний provider.
 
 Готово:
@@ -17,6 +17,7 @@
 - Локальный mock core banking backend для smoke-тестов.
 - Python traffic generator в `traffic-generator/`.
 - Apache Flink anomaly detector: читает `raw-api-logs`, считает `Unique_Account_IDs_Count` по окнам и публикует инциденты в `security-incidents`.
+- SOC Decision Engine: читает `security-incidents`, сохраняет инциденты/вердикты в PostgreSQL, в режиме `mock-llm` формирует structured verdict и пишет Redis-блокировку `block:tpp:{id}`.
 
 ## Текущая взаимосвязь модулей
 
@@ -24,33 +25,36 @@
 
 ```text
 traffic-generator -> Security Gateway -> mock-core backend
-                                      -> Kafka raw-api-logs -> Flink anomaly detector -> Kafka security-incidents
-
-Redis block keys -> Security Gateway
+                                      -> Kafka raw-api-logs -> Flink anomaly detector
+                                      -> Kafka security-incidents -> SOC Decision Engine
+                                      -> PostgreSQL
+                                      -> Redis block keys -> Security Gateway
 ```
 
 Что уже связано:
 - `traffic-generator` связан с gateway по HTTP: отправляет `GET /api/v1/accounts/{id}` на `http://localhost:8080` и передает `X-TPP-ID`.
 - gateway связан с Kafka: каждый обработанный запрос пишет JSON-событие в topic `raw-api-logs`.
 - Flink связан с gateway через Kafka: читает topic `raw-api-logs`, строит оконный профиль по `tpp_id` и пишет технические инциденты в topic `security-incidents`.
+- SOC Decision Engine связан с Flink через Kafka: читает `security-incidents`, сохраняет `incidents`, `ai_verdicts`, `automated_responses`, `soc_audit_logs` в PostgreSQL и при CRITICAL пишет Redis key.
 - Redis связан с gateway как enforcement-хранилище: если есть ключ `block:tpp:{tpp_id}`, gateway сразу возвращает `403`.
 
 Что еще не связано:
 - Flink сам не блокирует партнеров в Redis.
-- Topic `security-incidents` пока никто дальше автоматически не читает.
-- AI Decision Service еще не реализован, поэтому полный контур `incident -> decision -> Redis block -> Gateway 403` пока не замкнут.
+- Реальная внешняя LLM-интеграция пока не подключена: по умолчанию используется `mock-llm`.
+- BFLA-стратегия заложена как расширение, но активная метрика Flink сейчас только BOLA `Unique_Account_IDs_Count`.
 
-Итого: этап 3 уже подвязан к gateway через Kafka topic `raw-api-logs`. Детекция BOLA работает и отдает результат в `security-incidents`, но автоматическое принятие решения и блокировка TPP относятся к следующему этапу.
+Итого: базовый контур этапа 4 программно подготовлен. Полный smoke `attack -> incident -> verdict -> Redis block -> Gateway 403` требует поднятые Kafka/Redis/PostgreSQL/Gateway/Flink/SOC Decision Engine.
 
 Результаты по модулям:
 - traffic generator печатает в консоль нормальные запросы, BOLA-всплески и `[BLOCKED]`, если gateway вернул `403`.
 - gateway возвращает HTTP `200` от локального mock backend либо `403` при Redis-блокировке, а также пишет событие в `raw-api-logs`.
 - Flink при аномалии публикует JSON-инцидент в `security-incidents` с метрикой `Unique_Account_IDs_Count`, baseline median/MAD, текущим значением окна и robust z-score.
+- SOC Decision Engine в `mock-llm` режиме возвращает deterministic structured verdict и при CRITICAL создает Redis-блокировку.
 - Kafka UI для визуального просмотра topics доступен на `http://localhost:8090`.
 
 ## Локальный рабочий запуск
 
-Рекомендуемая последовательность для полного ручного прогона gateway + generator + Flink:
+Рекомендуемая последовательность для полного ручного прогона gateway + generator + Flink + SOC Decision Engine:
 
 1. Поднять инфраструктуру:
 
@@ -89,7 +93,16 @@ java -jar flink-anomaly-detector\target\flink-anomaly-detector-0.0.1-SNAPSHOT.ja
 java -jar flink-anomaly-detector\target\flink-anomaly-detector-0.0.1-SNAPSHOT.jar --window-size=PT20S --window-slide=PT10S --min-history-windows=2 --history-capacity=10 --min-absolute-increase=5 --watermark-out-of-orderness=PT1S --starting-offsets=latest --group-id=flink-manual-test-1
 ```
 
-5. Запустить traffic generator в третьем терминале:
+5. Собрать и запустить SOC Decision Engine в третьем терминале:
+
+```powershell
+.\mvnw.cmd -f .\soc-decision-engine\pom.xml package -DskipTests
+java -jar soc-decision-engine\target\soc-decision-engine-0.0.1-SNAPSHOT.jar --soc.decision.mode=mock-llm
+```
+
+По умолчанию сервис слушает `8081`, читает Kafka topic `security-incidents`, накатывает Flyway-миграции в PostgreSQL и при CRITICAL пишет Redis key `block:tpp:{tpp_id}`.
+
+6. Запустить traffic generator в четвертом терминале:
 
 ```powershell
 cd traffic-generator
@@ -107,25 +120,33 @@ pip install -r requirements.txt
 python traffic_generator.py --gateway-url http://localhost:8080
 ```
 
-6. Для быстрой демонстрации BOLA можно запустить генератор с ускоренной атакой:
+7. Для быстрой демонстрации BOLA можно запустить генератор с ускоренной атакой:
 
 ```powershell
 python traffic-generator\traffic_generator.py --gateway-url http://localhost:8080 --cycles 8 --attack-min-interval 1 --attack-max-interval 1 --attack-min-requests 20 --attack-max-requests 30 --normal-min-delay 0.1 --normal-max-delay 0.2 --timeout 3 --seed 42
 ```
 
-7. Проверить сырые события gateway:
+8. Проверить сырые события gateway:
 
 ```powershell
 docker exec ob-kafka kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic raw-api-logs --from-beginning --max-messages 20 --timeout-ms 8000
 ```
 
-8. Проверить инциденты Flink:
+9. Проверить инциденты Flink:
 
 ```powershell
 docker exec ob-kafka kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic security-incidents --from-beginning --max-messages 10 --timeout-ms 15000
 ```
 
-9. Проверить ручную блокировку через Redis:
+10. Проверить автоматическую блокировку от SOC Decision Engine:
+
+```powershell
+docker exec ob-redis redis-cli GET block:tpp:client_A
+```
+
+Если Flink-инцидент был по `client_A` и verdict стал CRITICAL, ключ должен существовать. После этого gateway будет возвращать `403` для этого TPP.
+
+11. Проверить ручную блокировку через Redis:
 
 ```powershell
 docker exec ob-redis redis-cli SET block:tpp:client_A 1 EX 60
@@ -165,6 +186,33 @@ application.yaml -> environment variables -> CLI arguments
 - `detection.threshold`: порог robust z-score, по умолчанию `3.5`.
 - `detection.min-absolute-increase`: минимальный абсолютный прирост для fallback при `MAD = 0`.
 - `detection.successful-responses-only`: если `true`, Flink учитывает только `2xx`, чтобы заблокированный `403`-трафик не портил baseline.
+
+SOC Decision Engine настраивается в `soc-decision-engine/src/main/resources/application.yaml`:
+- `server.port`: порт backend, по умолчанию `8081`.
+- `soc.decision.mode`: `mock-llm`, `rule-based`, `llm`, `llm-with-rule-fallback`, `ollama`; по умолчанию `mock-llm`.
+- `soc.decision.block-min-confidence`: минимальная уверенность для автоблокировки, по умолчанию `0.90`.
+- `soc.decision.block-ttl`: TTL Redis-блокировки, по умолчанию `PT1H`.
+- `soc.decision.require-human-approval-for-block`: если `true`, сервис создает `automated_responses` со статусом `PROPOSED`, но не пишет Redis.
+- `soc.kafka.incidents-topic`: входной topic, по умолчанию `security-incidents`.
+- `soc.kafka.consumer-enabled`: включает Kafka listener.
+- `spring.datasource.*`: PostgreSQL `openbanking_soc`.
+- `spring.data.redis.*`: Redis для записи `block:tpp:{id}`.
+- `soc.llm.*`: внешний OpenAI-compatible provider; ключ передается через `SOC_LLM_API_KEY`. Клиент реализован через официальный `com.openai:openai-java`, но по умолчанию внешний вызов не используется, потому что активен `mock-llm`.
+
+Ключевые environment variables:
+
+```text
+SOC_DECISION_MODE
+SOC_LLM_API_KEY
+SOC_LLM_BASE_URL
+SOC_LLM_MODEL
+SOC_KAFKA_BOOTSTRAP_SERVERS
+SOC_POSTGRES_URL
+SOC_POSTGRES_USER
+SOC_POSTGRES_PASSWORD
+SOC_REDIS_HOST
+SOC_REDIS_PORT
+```
 
 Traffic generator настраивается CLI-параметрами:
 - `--gateway-url`: адрес gateway, по умолчанию `http://localhost:8080`.
@@ -416,6 +464,28 @@ powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-flink-anom
 
 Последний успешный smoke Flink-модуля подтвердил генерацию инцидента с `tripped_metric=Unique_Account_IDs_Count`, `baseline_median=3.0`, `current_window_value=25.0` и `calculated_robust_z_score=4.5`.
 
+SOC Decision Engine smoke: собирает gateway и `soc-decision-engine`, запускает оба приложения, отправляет синтетический CRITICAL-инцидент в `security-incidents`, проверяет PostgreSQL persistence, Redis key `block:tpp:{id}` и `403` от gateway.
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-soc-decision-engine.ps1
+powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-soc-decision-engine.ps1 -DecisionMode rule-based -TppId smoke_stage4_rule_client
+```
+
+Этот smoke требует поднятые `ob-postgres`, `ob-redis`, `ob-kafka`, `ob-kafka-ui`.
+
+Full contour smoke: поднимает временные gateway, Flink и SOC Decision Engine, создает изолированные Kafka topics, отправляет baseline и BOLA-запросы через gateway и проверяет полный путь `Gateway -> raw-api-logs -> Flink -> security-incidents -> SOC Decision Engine -> Redis -> Gateway 403`.
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-full-contour.ps1
+powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-full-contour.ps1 -DecisionMode rule-based
+```
+
+Последние успешные проверки:
+- `smoke-soc-decision-engine.ps1` в режиме `mock-llm`;
+- `smoke-soc-decision-engine.ps1 -DecisionMode rule-based`;
+- `smoke-flink-anomaly-detector.ps1`;
+- `smoke-full-contour.ps1` в режиме `mock-llm`.
+
 Если порт `18080` занят, можно передать другой:
 
 ```powershell
@@ -451,3 +521,18 @@ powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-gateway.ps
 - `AccountIdExtractorTest` и `RawApiLogEventEnricherTest`: извлечение account id и фильтрация событий.
 - `AnomalyDecisionEngineTest`: cold start, ring buffer, запрет добавления аномального окна в baseline.
 - `SecurityIncidentSerdeTest`: JSON-контракт `security-incidents`.
+
+Запуск тестов SOC Decision Engine:
+
+```powershell
+.\mvnw.cmd -f .\soc-decision-engine\pom.xml test
+```
+
+Покрытие SOC Decision Engine:
+- `RuleBasedDecisionClientTest`: deterministic verdict для BOLA и ручной review для слабых сигналов.
+- `MockLlmDecisionClientTest`: режим `mock-llm` без внешнего API-ключа.
+- `AiVerdictValidatorTest`: строгая проверка risk/action/confidence/TTL.
+- `PromptStrategyResolverTest`: выбор `BolaPromptStrategy`, `BflaPromptStrategy` и fallback-стратегии.
+- `RedisBlockServiceTest`: формат Redis key/value и TTL блокировки.
+- `IncidentKafkaConsumerTest`: парсинг Kafka payload с BOM/пробелами, что важно для PowerShell smoke через `docker exec -i`.
+- `SocDecisionEngineApplicationTests`: lightweight context без Docker, Kafka listener и Flyway.
