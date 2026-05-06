@@ -2,7 +2,10 @@ param(
     [int] $GatewayPort = 18082,
     [int] $DecisionPort = 18083,
     [string] $DecisionMode = "mock-llm",
-    [string] $TppId = "smoke_full_contour_client"
+    [string] $TppId = "smoke_full_contour_client",
+    [string] $EnvFile = ".env-llm",
+    [string] $LlmModel = "openai/gpt-oss-20b:free",
+    [string] $LlmBaseUrl = "https://openrouter.ai/api/v1"
 )
 
 . "$PSScriptRoot\smoke-common.ps1"
@@ -202,6 +205,17 @@ Push-Location $root
 try {
     Assert-Infrastructure
     Test-DockerService "ob-postgres"
+    if ($DecisionMode -like "llm*") {
+        Import-DotEnvFile -Path (Join-Path $root $EnvFile)
+        if ([string]::IsNullOrWhiteSpace($env:SOC_LLM_API_KEY)) {
+            $env:SOC_LLM_API_KEY = $env:LLM_OPEN_ROUTER
+        }
+        if ([string]::IsNullOrWhiteSpace($env:SOC_LLM_API_KEY)) {
+            throw "SOC_LLM_API_KEY or LLM_OPEN_ROUTER must be set for DecisionMode=$DecisionMode"
+        }
+        $env:SOC_LLM_MODEL = $LlmModel
+        $env:SOC_LLM_BASE_URL = $LlmBaseUrl
+    }
 
     $runId = [guid]::NewGuid().ToString("N").Substring(0, 8)
     $rawTopic = "raw-api-logs-full-$runId"

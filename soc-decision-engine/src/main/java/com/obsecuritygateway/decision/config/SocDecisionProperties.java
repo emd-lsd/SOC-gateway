@@ -159,6 +159,9 @@ public class SocDecisionProperties {
         private String apiKey = "";
         private Duration timeout = Duration.ofSeconds(20);
         private double temperature = 0.0;
+        private long maxCompletionTokens = 700;
+        private String referer = "http://localhost";
+        private String title = "ob-security-gateway";
 
         public String getProvider() {
             return provider;
@@ -206,6 +209,30 @@ public class SocDecisionProperties {
 
         public void setTemperature(double temperature) {
             this.temperature = temperature;
+        }
+
+        public long getMaxCompletionTokens() {
+            return maxCompletionTokens;
+        }
+
+        public void setMaxCompletionTokens(long maxCompletionTokens) {
+            this.maxCompletionTokens = maxCompletionTokens;
+        }
+
+        public String getReferer() {
+            return referer;
+        }
+
+        public void setReferer(String referer) {
+            this.referer = referer;
+        }
+
+        public String getTitle() {
+            return title;
+        }
+
+        public void setTitle(String title) {
+            this.title = title;
         }
     }
 

@@ -382,7 +382,7 @@ Gateway PostgreSQL напрямую не использует.
 
 Сейчас это Alpine-заглушка, чтобы не расходовать ресурсы слабого компьютера.
 
-Настоящая LLM-интеграция пока не включена. По умолчанию `soc-decision-engine` работает в режиме `mock-llm`; внешний OpenAI-compatible provider настраивается через `soc.llm.*` и `SOC_LLM_API_KEY`.
+Настоящая LLM-интеграция через OpenRouter проверена smoke-прогоном. По умолчанию `soc-decision-engine` все равно работает в режиме `mock-llm`; внешний OpenAI-compatible provider настраивается через `soc.llm.*`, `SOC_LLM_API_KEY` или локальный `.env-llm` с `LLM_OPEN_ROUTER=...`.
 
 ## 9. Запуск и smoke-проверки
 
@@ -520,6 +520,7 @@ Java-тесты не требуют Docker. Smoke-скрипты требуют 
 - rule-based decision;
 - mock LLM mode;
 - OpenAI-compatible client компилируется через официальный OpenAI Java SDK;
+- opt-in provider integration test `OpenAiCompatibleDecisionClientProviderIT`;
 - structured verdict validation;
 - prompt strategy resolution;
 - Kafka payload normalization для BOM/whitespace;
@@ -541,6 +542,15 @@ powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-flink-anom
 ```powershell
 powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-full-contour.ps1
 powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-full-contour.ps1 -DecisionMode rule-based
+```
+
+### LLM provider smoke
+
+Требует `.env-llm` в корне проекта с ключом `LLM_OPEN_ROUTER=sk-...`. Скрипт не печатает ключ, выставляет `SOC_LLM_API_KEY` только в текущем процессе и запускает opt-in JUnit-тест реального provider call.
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-llm-provider.ps1
+powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-soc-decision-engine.ps1 -DecisionMode llm -TppId smoke_stage4_llm_client
 ```
 
 ## 10. Особенности реализации
@@ -587,18 +597,20 @@ security.audit.kafka-topic-auto-create=false
 - Mock backend всегда возвращает успешный ответ и не моделирует реальную банковскую бизнес-логику.
 - BOLA-детекция реализована в Flink-модуле и проверена smoke-прогоном через Kafka.
 - Topic `security-incidents` уже читается `soc-decision-engine`, но полный end-to-end smoke этапа 4 еще нужно прогнать после подъема Kafka/Redis/Gateway/Flink.
-- Внешний LLM provider пока не подключен реальным API-ключом; рабочий режим по умолчанию `mock-llm`.
+- Внешний LLM provider через OpenRouter подключен и проверен, но рабочий режим по умолчанию `mock-llm`, чтобы локальный контур не зависел от сети и API-ключа.
 - BFLA prompt strategy заложена как расширение, но Flink сейчас публикует только BOLA-метрику `Unique_Account_IDs_Count`.
 - PostgreSQL задействован `soc-decision-engine`; gateway PostgreSQL напрямую не использует.
 - Ollama остается заглушкой и не расходует память.
 - Kafka topic читается smoke-скриптами с начала, поэтому в выводе могут быть старые сообщения.
+- Логи Flink и `soc-decision-engine` пока недостаточно информативны для ручной отладки: нужно добавить явные сообщения о найденных инцидентах, вызове LLM/mock/rule-based клиента, сохранении вердикта и Redis-блокировке.
 - `ripgrep` в текущем окружении недоступен; для поиска использовались PowerShell-команды.
 
 ## 12. Следующие этапы
 
 Ближайшие задачи:
 - прогнать полный smoke `traffic-generator -> gateway -> raw-api-logs -> Flink -> security-incidents -> soc-decision-engine -> Redis -> gateway 403`;
-- после выбора provider из `PROVIDERS.md` проверить реальный OpenAI-compatible LLM mode;
+- для реального provider mode выбрать финальную бесплатную модель из `PROVIDERS.md` и зафиксировать ее в конфигурации/тексте ВКР;
+- улучшить observability/logging Flink и `soc-decision-engine` отдельной итерацией;
 - уточнить REST endpoints ручного approve/block вместе с фронтом и ролевой моделью;
 - перейти к SOC frontend.
 

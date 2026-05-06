@@ -40,7 +40,7 @@ traffic-generator -> Security Gateway -> mock-core backend
 
 Что еще не связано:
 - Flink сам не блокирует партнеров в Redis.
-- Реальная внешняя LLM-интеграция пока не подключена: по умолчанию используется `mock-llm`.
+- Реальная внешняя LLM-интеграция через OpenRouter уже проверена отдельным smoke, но рабочий режим по умолчанию остается `mock-llm`, чтобы локальный запуск не зависел от ключа и сети.
 - BFLA-стратегия заложена как расширение, но активная метрика Flink сейчас только BOLA `Unique_Account_IDs_Count`.
 
 Итого: базовый контур этапа 4 программно подготовлен. Полный smoke `attack -> incident -> verdict -> Redis block -> Gateway 403` требует поднятые Kafka/Redis/PostgreSQL/Gateway/Flink/SOC Decision Engine.
@@ -49,7 +49,7 @@ traffic-generator -> Security Gateway -> mock-core backend
 - traffic generator печатает в консоль нормальные запросы, BOLA-всплески и `[BLOCKED]`, если gateway вернул `403`.
 - gateway возвращает HTTP `200` от локального mock backend либо `403` при Redis-блокировке, а также пишет событие в `raw-api-logs`.
 - Flink при аномалии публикует JSON-инцидент в `security-incidents` с метрикой `Unique_Account_IDs_Count`, baseline median/MAD, текущим значением окна и robust z-score.
-- SOC Decision Engine в `mock-llm` режиме возвращает deterministic structured verdict и при CRITICAL создает Redis-блокировку.
+- SOC Decision Engine в `mock-llm` режиме возвращает deterministic structured verdict и при CRITICAL создает Redis-блокировку; в `llm` режиме умеет обращаться к OpenRouter через OpenAI-compatible SDK.
 - Kafka UI для визуального просмотра topics доступен на `http://localhost:8090`.
 
 ## Локальный рабочий запуск
@@ -158,6 +158,140 @@ docker exec ob-redis redis-cli DEL block:tpp:client_A
 
 Важно: при боевых настройках Flink `window.size=PT5M`, `window.slide=PT1M`, `min-history-windows=5` инцидент появится не сразу. Для локальной проверки на слабом компьютере удобнее использовать короткие окна из шага 4.
 
+## Ручной запуск полного контура с реальным LLM
+
+Этот сценарий нужен, если хочется проверить систему именно руками, без smoke-скриптов: инфраструктура, gateway, Flink, SOC Decision Engine с OpenRouter и Python traffic generator.
+
+Ключ можно хранить в `.env-llm` в корне проекта:
+
+```text
+LLM_OPEN_ROUTER=sk-...
+```
+
+Переносить `.env-llm` в `soc-decision-engine/` не нужно. Важно: Java сама не читает `.env-llm`, поэтому перед запуском `soc-decision-engine` надо один раз загрузить файл в environment текущего PowerShell-терминала и переложить `LLM_OPEN_ROUTER` в `SOC_LLM_API_KEY`.
+
+1. Поднять инфраструктуру:
+
+```powershell
+docker compose up -d
+docker compose ps
+```
+
+2. Очистить старые тестовые блокировки, если они остались:
+
+```powershell
+docker exec ob-redis redis-cli DEL block:tpp:client_A block:tpp:client_B block:tpp:client_C
+```
+
+3. Запустить gateway в первом терминале:
+
+```powershell
+.\mvnw.cmd spring-boot:run
+```
+
+Gateway будет слушать `http://localhost:8080` и писать события в Kafka topic `raw-api-logs`.
+
+4. Собрать и запустить Flink anomaly detector во втором терминале с короткими окнами:
+
+```powershell
+.\mvnw.cmd -f .\flink-anomaly-detector\pom.xml package -DskipTests
+
+java -jar flink-anomaly-detector\target\flink-anomaly-detector-0.0.1-SNAPSHOT.jar --bootstrap-servers=localhost:9094 --input-topic=raw-api-logs --output-topic=security-incidents --group-id=flink-manual-quick-1 --starting-offsets=latest --window-size=PT20S --window-slide=PT10S --watermark-out-of-orderness=PT1S --history-capacity=10 --min-history-windows=2 --min-absolute-increase=5 --threshold=3.5
+```
+
+5. Собрать SOC Decision Engine:
+
+```powershell
+.\mvnw.cmd -f .\soc-decision-engine\pom.xml package -DskipTests
+```
+
+6. В третьем терминале загрузить LLM-ключ из `.env-llm` и запустить SOC Decision Engine с реальным provider:
+
+```powershell
+Get-Content .env-llm | ForEach-Object {
+  if ($_ -match '^([^#=]+)=(.*)$') {
+    Set-Item -Path "Env:\$($Matches[1].Trim())" -Value $Matches[2].Trim().Trim('"').Trim("'")
+  }
+}
+
+$env:SOC_LLM_API_KEY = $env:LLM_OPEN_ROUTER
+$env:SOC_LLM_BASE_URL = "https://openrouter.ai/api/v1"
+$env:SOC_LLM_MODEL = "openai/gpt-oss-20b:free"
+$env:SOC_LLM_MAX_COMPLETION_TOKENS = "700"
+
+java -jar soc-decision-engine\target\soc-decision-engine-0.0.1-SNAPSHOT.jar --soc.decision.mode=llm --spring.kafka.consumer.group-id=soc-manual-llm-1
+```
+
+Если хочется проверить тот же контур без внешней сети и ключа, вместо последней команды можно запустить:
+
+```powershell
+java -jar soc-decision-engine\target\soc-decision-engine-0.0.1-SNAPSHOT.jar --soc.decision.mode=mock-llm --spring.kafka.consumer.group-id=soc-manual-mock-1
+```
+
+7. В четвертом терминале запустить Python traffic generator с быстрыми атаками:
+
+```powershell
+python traffic-generator\traffic_generator.py --gateway-url http://localhost:8080 --attack-min-interval 1 --attack-max-interval 1 --attack-min-requests 25 --attack-max-requests 35 --normal-min-delay 0.1 --normal-max-delay 0.2 --timeout 3
+```
+
+8. Смотреть сырые gateway-события:
+
+```powershell
+docker exec ob-kafka kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic raw-api-logs --from-beginning --max-messages 20 --timeout-ms 8000
+```
+
+9. Смотреть Flink-инциденты:
+
+```powershell
+docker exec ob-kafka kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic security-incidents --from-beginning --max-messages 10 --timeout-ms 15000
+```
+
+10. Проверить, что SOC Decision Engine создал Redis-блокировку:
+
+```powershell
+docker exec ob-redis redis-cli KEYS "block:tpp:*"
+docker exec ob-redis redis-cli GET block:tpp:client_A
+docker exec ob-redis redis-cli GET block:tpp:client_B
+docker exec ob-redis redis-cli GET block:tpp:client_C
+```
+
+11. Проверить `403` руками. Подставить того клиента, для которого появился Redis key:
+
+```powershell
+Invoke-WebRequest http://localhost:8080/api/v1/accounts/777 -Headers @{ "X-TPP-ID" = "client_A" }
+```
+
+Ожидаемый результат после блокировки: `403 Forbidden`. В логах traffic generator после этого должны появиться строки `[BLOCKED]`.
+
+12. Проверить сохранение инцидентов и вердиктов в PostgreSQL:
+
+```powershell
+docker exec ob-postgres psql -U soc_admin -d openbanking_soc -c "select i.incident_id, t.client_id, i.status, i.created_at from incidents i join tpp_registry t on t.id = i.tpp_id order by i.created_at desc limit 10;"
+
+docker exec ob-postgres psql -U soc_admin -d openbanking_soc -c "select risk_level, confidence_score, attack_type, recommended_action, left(reasoning_summary, 120) as reasoning from ai_verdicts order by created_at desc limit 5;"
+
+docker exec ob-postgres psql -U soc_admin -d openbanking_soc -c "select action_taken, status, source, created_at from automated_responses order by created_at desc limit 5;"
+```
+
+Смысл этих выборок:
+- `incidents`: технические инциденты, пришедшие из Flink. Здесь видно, какой `client_id` был затронут, какой статус обработки получил инцидент (`RECEIVED`, `VERDICT_READY`, `BLOCKED`, `LLM_FAILED`, `FALSE_POSITIVE`) и когда он был сохранен.
+- `ai_verdicts`: структурированный вердикт decision-модуля. Здесь видно, как LLM или fallback оценили риск, уверенность, тип атаки и рекомендованное действие. Для успешной BOLA-блокировки ожидаются `risk_level=CRITICAL`, `attack_type=BOLA`, `recommended_action=IMMEDIATE_BLOCK`.
+- `automated_responses`: фактически предложенная или выполненная реакция системы. При автоматической блокировке ожидаются `action_taken=IMMEDIATE_BLOCK`, `status=EXECUTED`, `source=AI`.
+
+Если генератор попал атакой не по тому клиенту, который проверяется вручную, смотреть фактический заблокированный TPP через `KEYS "block:tpp:*"` и подставлять его в `Invoke-WebRequest`.
+
+Redis-блокировки временные. По умолчанию SOC Decision Engine пишет `block:tpp:{id}` с TTL `PT1H` (`soc.decision.block-ttl`), то есть через час ключ сам исчезнет. Для ручной очистки:
+
+```powershell
+docker exec ob-redis redis-cli DEL block:tpp:client_A block:tpp:client_B block:tpp:client_C
+```
+
+Проверить оставшийся TTL:
+
+```powershell
+docker exec ob-redis redis-cli TTL block:tpp:client_A
+```
+
 ## Настраиваемые параметры
 
 Gateway настраивается в `src/main/resources/application.yaml`:
@@ -191,21 +325,29 @@ SOC Decision Engine настраивается в `soc-decision-engine/src/main/
 - `server.port`: порт backend, по умолчанию `8081`.
 - `soc.decision.mode`: `mock-llm`, `rule-based`, `llm`, `llm-with-rule-fallback`, `ollama`; по умолчанию `mock-llm`.
 - `soc.decision.block-min-confidence`: минимальная уверенность для автоблокировки, по умолчанию `0.90`.
-- `soc.decision.block-ttl`: TTL Redis-блокировки, по умолчанию `PT1H`.
+- `soc.decision.block-ttl`: TTL Redis-блокировки, по умолчанию `PT1H`; можно переопределить через `SOC_BLOCK_TTL`, например `PT10M` для короткой ручной проверки.
 - `soc.decision.require-human-approval-for-block`: если `true`, сервис создает `automated_responses` со статусом `PROPOSED`, но не пишет Redis.
 - `soc.kafka.incidents-topic`: входной topic, по умолчанию `security-incidents`.
 - `soc.kafka.consumer-enabled`: включает Kafka listener.
 - `spring.datasource.*`: PostgreSQL `openbanking_soc`.
 - `spring.data.redis.*`: Redis для записи `block:tpp:{id}`.
-- `soc.llm.*`: внешний OpenAI-compatible provider; ключ передается через `SOC_LLM_API_KEY`. Клиент реализован через официальный `com.openai:openai-java`, но по умолчанию внешний вызов не используется, потому что активен `mock-llm`.
+- `soc.llm.*`: внешний OpenAI-compatible provider; ключ передается через `SOC_LLM_API_KEY` или `LLM_OPEN_ROUTER`. Клиент реализован через официальный `com.openai:openai-java`, но по умолчанию внешний вызов не используется, потому что активен `mock-llm`.
+- `soc.llm.base-url`: по умолчанию `https://openrouter.ai/api/v1`.
+- `soc.llm.model`: по умолчанию `openai/gpt-oss-20b:free`.
+- `soc.llm.max-completion-tokens`: лимит ответа модели, по умолчанию `700`.
+- `soc.llm.referer` и `soc.llm.title`: optional attribution headers для OpenRouter.
 
 Ключевые environment variables:
 
 ```text
 SOC_DECISION_MODE
 SOC_LLM_API_KEY
+LLM_OPEN_ROUTER
 SOC_LLM_BASE_URL
 SOC_LLM_MODEL
+SOC_LLM_MAX_COMPLETION_TOKENS
+SOC_LLM_REFERER
+SOC_LLM_TITLE
 SOC_KAFKA_BOOTSTRAP_SERVERS
 SOC_POSTGRES_URL
 SOC_POSTGRES_USER
@@ -483,8 +625,25 @@ powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-full-conto
 Последние успешные проверки:
 - `smoke-soc-decision-engine.ps1` в режиме `mock-llm`;
 - `smoke-soc-decision-engine.ps1 -DecisionMode rule-based`;
+- `smoke-soc-decision-engine.ps1 -DecisionMode llm` с OpenRouter;
 - `smoke-flink-anomaly-detector.ps1`;
 - `smoke-full-contour.ps1` в режиме `mock-llm`.
+- ручной быстрый прогон с traffic generator и реальным OpenRouter: Redis-блокировки были получены для `client_A`, `client_B`, `client_C`, gateway начал возвращать `403`, PostgreSQL сохранил `incidents`, `ai_verdicts`, `automated_responses`.
+
+Текущий backlog по отладке: добавить более информативные `INFO`-логи во Flink и `soc-decision-engine`, чтобы при ручном прогоне было видно генерацию инцидента, вызов LLM/mock/rule-based клиента, сохранение вердикта и выполнение Redis-блокировки без отдельного просмотра Kafka/PostgreSQL.
+
+LLM provider smoke: читает ключ из `.env-llm`, где сейчас поддержан формат `LLM_OPEN_ROUTER=sk-...`, и проверяет реальный вызов OpenRouter через `OpenAiCompatibleDecisionClient`.
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-llm-provider.ps1
+powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-llm-provider.ps1 -Model openai/gpt-oss-120b:free
+```
+
+SOC smoke с реальным провайдером:
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-soc-decision-engine.ps1 -DecisionMode llm -TppId smoke_stage4_llm_client
+```
 
 Если порт `18080` занят, можно передать другой:
 
@@ -531,6 +690,7 @@ powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-gateway.ps
 Покрытие SOC Decision Engine:
 - `RuleBasedDecisionClientTest`: deterministic verdict для BOLA и ручной review для слабых сигналов.
 - `MockLlmDecisionClientTest`: режим `mock-llm` без внешнего API-ключа.
+- `OpenAiCompatibleDecisionClientProviderIT`: opt-in интеграционный тест реального OpenAI-compatible provider; запускается только через `RUN_LLM_PROVIDER_TESTS=true` или `smoke-llm-provider.ps1`.
 - `AiVerdictValidatorTest`: строгая проверка risk/action/confidence/TTL.
 - `PromptStrategyResolverTest`: выбор `BolaPromptStrategy`, `BflaPromptStrategy` и fallback-стратегии.
 - `RedisBlockServiceTest`: формат Redis key/value и TTL блокировки.

@@ -21,10 +21,14 @@ public class OpenAiCompatibleDecisionClient implements DecisionClientPort {
     public OpenAiCompatibleDecisionClient(SocDecisionProperties properties, ObjectMapper objectMapper) {
         this.properties = properties;
         this.objectMapper = objectMapper;
-        this.client = OpenAIOkHttpClient.builder()
+        OpenAIOkHttpClient.Builder builder = OpenAIOkHttpClient.builder()
                 .apiKey(resolveApiKey(properties))
                 .baseUrl(properties.getLlm().getBaseUrl())
-                .build();
+                .timeout(properties.getLlm().getTimeout())
+                .maxRetries(1);
+        putOptionalHeader(builder, "HTTP-Referer", properties.getLlm().getReferer());
+        putOptionalHeader(builder, "X-OpenRouter-Title", properties.getLlm().getTitle());
+        this.client = builder.build();
     }
 
     @Override
@@ -37,6 +41,7 @@ public class OpenAiCompatibleDecisionClient implements DecisionClientPort {
                 .model(properties.getLlm().getModel())
                 .addUserMessage(prompt)
                 .temperature(properties.getLlm().getTemperature())
+                .maxCompletionTokens(properties.getLlm().getMaxCompletionTokens())
                 .build();
 
         ChatCompletion completion = client.chat().completions().create(params);
@@ -49,6 +54,12 @@ public class OpenAiCompatibleDecisionClient implements DecisionClientPort {
             return objectMapper.readValue(extractJson(content), AiVerdictResponse.class);
         } catch (Exception ex) {
             throw new IllegalStateException("LLM provider returned invalid structured output", ex);
+        }
+    }
+
+    private static void putOptionalHeader(OpenAIOkHttpClient.Builder builder, String name, String value) {
+        if (value != null && !value.isBlank()) {
+            builder.putHeader(name, value);
         }
     }
 

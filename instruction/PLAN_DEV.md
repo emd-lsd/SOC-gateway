@@ -110,6 +110,8 @@
 - [x] **Покрыть unit-тестами rule-based decision, validation structured output, Redis key/TTL, idempotency.**
 - [x] **Подготовить smoke-скрипт** **src/test/resources/smoke-soc-decision-engine.ps1**.
 - [x] **Подтвердить полный контур:** **traffic-generator/gateway traffic -> gateway -> raw-api-logs -> Flink -> security-incidents -> soc-decision-engine -> Redis -> gateway 403**. Проверено скриптом **src/test/resources/smoke-full-contour.ps1** на контролируемых HTTP-запросах через gateway.
+- [x] **Проверить реальный OpenAI-compatible provider:** добавлен opt-in тест **OpenAiCompatibleDecisionClientProviderIT** и smoke **src/test/resources/smoke-llm-provider.ps1**; OpenRouter проверен через `.env-llm` без вывода API-ключа в консоль.
+- [ ] **Улучшить observability/logging:** добавить информативные `INFO`-логи во Flink при генерации инцидента и в `soc-decision-engine` при получении инцидента, вызове LLM/mock/rule-based клиента, сохранении вердикта и выполнении Redis-блокировки.
 
 #### Этап 5: Визуализация (SOC Dashboard)
 

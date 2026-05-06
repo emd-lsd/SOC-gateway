@@ -2,7 +2,10 @@ param(
     [int] $GatewayPort = 18080,
     [int] $DecisionPort = 18081,
     [string] $TppId = "smoke_stage4_client",
-    [string] $DecisionMode = "mock-llm"
+    [string] $DecisionMode = "mock-llm",
+    [string] $EnvFile = ".env-llm",
+    [string] $LlmModel = "openai/gpt-oss-20b:free",
+    [string] $LlmBaseUrl = "https://openrouter.ai/api/v1"
 )
 
 . "$PSScriptRoot\smoke-common.ps1"
@@ -163,6 +166,17 @@ try {
     Assert-Infrastructure
     Assert-Postgres
     Ensure-SecurityIncidentsTopic
+    if ($DecisionMode -like "llm*") {
+        Import-DotEnvFile -Path (Join-Path $root $EnvFile)
+        if ([string]::IsNullOrWhiteSpace($env:SOC_LLM_API_KEY)) {
+            $env:SOC_LLM_API_KEY = $env:LLM_OPEN_ROUTER
+        }
+        if ([string]::IsNullOrWhiteSpace($env:SOC_LLM_API_KEY)) {
+            throw "SOC_LLM_API_KEY or LLM_OPEN_ROUTER must be set for DecisionMode=$DecisionMode"
+        }
+        $env:SOC_LLM_MODEL = $LlmModel
+        $env:SOC_LLM_BASE_URL = $LlmBaseUrl
+    }
     docker exec ob-redis redis-cli DEL "block:tpp:$TppId" | Out-Null
 
     $gateway = Start-GatewayForSmoke -Port $GatewayPort -OutLog "target\smoke-stage4-gateway.out.log" -ErrLog "target\smoke-stage4-gateway.err.log"

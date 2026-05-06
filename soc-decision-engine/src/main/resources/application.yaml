@@ -56,11 +56,14 @@ soc:
 
   llm:
     provider: ${SOC_LLM_PROVIDER:openai-compatible}
-    base-url: ${SOC_LLM_BASE_URL:https://api.groq.com/openai/v1}
-    model: ${SOC_LLM_MODEL:llama-3.3-70b-versatile}
-    api-key: ${SOC_LLM_API_KEY:}
+    base-url: ${SOC_LLM_BASE_URL:https://openrouter.ai/api/v1}
+    model: ${SOC_LLM_MODEL:openai/gpt-oss-20b:free}
+    api-key: ${SOC_LLM_API_KEY:${LLM_OPEN_ROUTER:}}
     timeout: ${SOC_LLM_TIMEOUT:PT20S}
     temperature: ${SOC_LLM_TEMPERATURE:0.0}
+    max-completion-tokens: ${SOC_LLM_MAX_COMPLETION_TOKENS:700}
+    referer: ${SOC_LLM_REFERER:http://localhost}
+    title: ${SOC_LLM_TITLE:ob-security-gateway}
 
   mock-llm:
     enabled-delay: ${SOC_MOCK_LLM_DELAY:PT0.2S}
