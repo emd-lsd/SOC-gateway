@@ -3,6 +3,8 @@ package com.obsecuritygateway.decision.service;
 import com.obsecuritygateway.decision.entity.TppRegistryEntity;
 import com.obsecuritygateway.decision.enums.TppStatus;
 import com.obsecuritygateway.decision.repository.TppRegistryRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,5 +47,10 @@ public class TppRegistryService {
     @Transactional(readOnly = true)
     public Optional<TppRegistryEntity> findByClientId(String clientId) {
         return repository.findByClientId(clientId);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<TppRegistryEntity> list(Pageable pageable) {
+        return repository.findAll(pageable);
     }
 }

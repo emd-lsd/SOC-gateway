@@ -14,4 +14,12 @@ public interface IncidentRepository extends JpaRepository<IncidentEntity, UUID> 
     Optional<IncidentEntity> findByIncidentId(String incidentId);
 
     Page<IncidentEntity> findByStatus(IncidentStatus status, Pageable pageable);
+
+    long countByStatus(IncidentStatus status);
+
+    long countByTppId(UUID tppId);
+
+    Optional<IncidentEntity> findTopByTppIdOrderByCreatedAtDesc(UUID tppId);
+
+    Optional<IncidentEntity> findTopByOrderByCreatedAtDesc();
 }

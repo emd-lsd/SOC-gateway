@@ -31,6 +31,11 @@ abstract class AbstractPromptStrategy implements PromptStrategy {
                 You are a senior Open Banking API security analyst.
                 Analyze the anomaly context and return only valid JSON matching the schema.
                 Do not include markdown. Do not invent fields.
+                Language requirements:
+                - Keep enum/code fields in English exactly as specified by the schema: risk_level, attack_type, recommended_action.
+                - Return all human-readable explanation fields in Russian: reasoning_text, reasoning_summary, operator_note.
+                - Write reasoning_summary as a short SOC operator friendly Russian sentence.
+                - Write operator_note as a practical Russian recommendation for the SOC operator.
 
                 Task instruction:
                 %s

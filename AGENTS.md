@@ -54,6 +54,7 @@ Flink связан с gateway через Kafka topic `raw-api-logs`. SOC Decisio
 - README с командами запуска и проверки.
 - Аналитика этапа 3 по Apache Flink: `ANALYTICS_STAGE_3.md`.
 - Аналитика этапа 4 по AI Decision Service: `ANALYTICS_STAGE_4.md`.
+- Аналитика этапа 5 по SOC Frontend: `ANALYTICS_STAGE_5.md`.
 - Отдельный Maven-проект `flink-anomaly-detector`.
 - Unit-тесты и shaded jar для Flink anomaly detector.
 - Отдельный Maven-проект `soc-decision-engine`.
@@ -61,6 +62,7 @@ Flink связан с gateway через Kafka topic `raw-api-logs`. SOC Decisio
 - Kafka consumer `security-incidents`, mock/rule-based/OpenAI-compatible decision clients, prompt Strategy, REST/WS API и Redis-блокировка.
 - OpenAI-compatible client реализован через официальный SDK `com.openai:openai-java`; режим по умолчанию остается `mock-llm`.
 - Смысловые observability-логи во Flink и `soc-decision-engine`: детекция инцидента, запуск decisioning, вызов mock/rule-based/LLM клиента, сохранение вердикта и выполнение Redis-блокировки.
+- Базовая реализация этапа 5: `soc-frontend` на Vite + React + TypeScript, русский UI, mock-login, роли `OPERATOR`/`ADMIN`, dashboard/incidents/details/tpp/reports/settings, REST + STOMP интеграция. Admin settings читает текущую конфигурацию через `GET /api/settings/runtime`.
 
 Текущий результат этапа 4: при получении CRITICAL-инцидента SOC Decision Engine сохраняет инцидент, формирует structured verdict в режиме `mock-llm`, создает `automated_responses`, пишет audit log и Redis key `block:tpp:{id}`. Полный end-to-end smoke `Gateway -> raw-api-logs -> Flink -> security-incidents -> SOC Decision Engine -> Redis -> Gateway 403` успешно проверен на поднятой инфраструктуре.
 
@@ -132,6 +134,24 @@ soc-decision-engine/
 traffic-generator/
   requirements.txt
   traffic_generator.py
+soc-frontend/
+  package.json
+  vite.config.ts
+  src/
+    app/
+    entities/
+    features/
+    pages/
+    shared/
+    widgets/
+soc-dashboard-wireframes/
+  package.json
+  src/app/components/Dashboard.tsx
+  src/app/components/IncidentDetails.tsx
+exmples-front/
+  Mockup1.png
+  Mockup2.png
+  AdobeColor-My Color Theme.jpeg
 ```
 
 `instruction/` содержит проектный контекст ВКР и план разработки. Папка может быть исключена из git через `.gitignore`, но локально является важным источником контекста.
@@ -596,6 +616,16 @@ security.audit.kafka-topic-auto-create=false
 
 12. Логирование `soc-decision-engine` управляется переменными `SOC_LOG_LEVEL`, `SOC_ROOT_LOG_LEVEL`, `SOC_KAFKA_LOG_LEVEL`, `SOC_HIBERNATE_LOG_LEVEL`. По умолчанию бизнес-логи проекта идут на `INFO`, root/Kafka/Hibernate приглушены до `WARN`.
 
+13. Этап 5 спланирован в `ANALYTICS_STAGE_5.md`. Рекомендуемый фронт-модуль: `soc-frontend` как отдельный Vite + React + TypeScript проект. `soc-dashboard-wireframes/` использовать как дизайн-референс и источник отдельных UI-паттернов, но не как финальную кодовую базу. Папку `exmples-front/` не переименовывать.
+
+14. Продуктовые решения по фронту: интерфейс полностью русский, основная тема темная с заложенной поддержкой инвертированной темы через theme-provider/CSS variables, `/login` обязателен, роли `OPERATOR` и `ADMIN` закладываются сразу. `OPERATOR` может подтверждать блокировку инцидента через `POST /api/incidents/{incidentId}/block`. `ADMIN` имеет кабинет runtime-настроек алгоритма, TTL, decision mode, LLM provider/model, users/roles и observability; до появления settings API часть параметров read-only.
+
+15. Для фронта добавлены backend endpoints: `GET /api/dashboard/summary`, расширенный `GET /api/incidents/{incidentId}`, `POST /api/incidents/{incidentId}/block`, `GET /api/tpp`, `GET /api/settings/runtime`. `POST /api/incidents/{incidentId}/block` выполняет Redis block, обновляет incident/response и пишет audit.
+
+16. `soc-decision-engine` логирует `/api/**` запросы через `ApiRequestLoggingFilter`: метод, путь, статус, время выполнения. `ApiExceptionHandler` возвращает структурированный JSON error response и пишет stacktrace в лог, чтобы ошибки фронта были видны в backend-консоли.
+
+17. После ручной проверки фронта исправлены UX/data issues: toast новых инцидентов auto-hide примерно через 7 секунд, `/api/incidents` сортируется по `createdAt DESC`, dashboard строится по последним инцидентам, TPP status для UI вычисляется по живому Redis key, карточка инцидента получает `tppCurrentlyBlocked/tppBlockTtlSeconds`, mock-LLM summary переведен на русский. Prompt для реального OpenAI-compatible provider также требует русские `reasoning_text`, `reasoning_summary`, `operator_note`; enum-поля остаются английскими.
+
 ## 11. Известные ограничения
 
 - Gateway сейчас не делает реальную авторизацию TPP; `X-TPP-ID` является тестовым идентификатором.
@@ -607,6 +637,7 @@ security.audit.kafka-topic-auto-create=false
 - PostgreSQL задействован `soc-decision-engine`; gateway PostgreSQL напрямую не использует.
 - Ollama остается заглушкой и не расходует память.
 - Kafka topic читается smoke-скриптами с начала, поэтому в выводе могут быть старые сообщения.
+- Frontend production build проверен командой `npm.cmd run build`. Если PowerShell блокирует `npm.ps1`, использовать `npm.cmd`.
 - `ripgrep` в текущем окружении недоступен; для поиска использовались PowerShell-команды.
 
 ## 12. Следующие этапы
@@ -614,7 +645,13 @@ security.audit.kafka-topic-auto-create=false
 Ближайшие задачи:
 - прогнать полный smoke `traffic-generator -> gateway -> raw-api-logs -> Flink -> security-incidents -> soc-decision-engine -> Redis -> gateway 403`;
 - для реального provider mode выбрать финальную бесплатную модель из `PROVIDERS.md` и зафиксировать ее в конфигурации/тексте ВКР;
-- уточнить REST endpoints ручного approve/block вместе с фронтом и ролевой моделью;
-- перейти к SOC frontend.
+- прогнать `soc-frontend` dev server вместе с реальными backend-сервисами и проверить UI-сценарии руками;
+- добавить настоящую backend-auth и role checks;
+- добавить изменяемый runtime settings API для admin cabinet; read-only endpoint уже есть;
+- добавить серверные и UI-фильтры инцидентов/TPP, включая выбор сортировки;
+- расширить dashboard analytics: metric selector, периоды `1h/24h/7d/30d`, time-series endpoint и bucket aggregation;
+- расширить severity/modeling: сценарии `LOW/MEDIUM/HIGH/CRITICAL`, `MANUAL_REVIEW`, некритические аномалии без блокировки;
+- расширить Flink-метрики: `Request_Rate`, `Failed_Auth_Count`, `Unique_Endpoint_Count` помимо `Unique_Account_IDs_Count`;
+- развить Reports и frontend tests.
 
 Этап 4 реализовывался по `ANALYTICS_STAGE_4.md`: там зафиксированы границы `soc-decision-engine`, схема PostgreSQL, контракты structured verdict, LLM/API варианты, rule-based fallback и smoke-критерии полного контура. Аналитика этапа 4 сверена с PDF-разделами 2.3.3, 2.3.4, 2.4.4 и 2.5: в модель данных возвращены `roles`, `users`, `tpp_historical_profiles`, `automated_responses`; также подтвержден паттерн Strategy для `BolaPromptStrategy`/`BflaPromptStrategy` и добавлен режим `mock-llm` для работы без внешнего API-ключа.

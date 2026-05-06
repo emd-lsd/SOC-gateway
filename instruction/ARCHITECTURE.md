@@ -118,3 +118,46 @@
 3. `M_i = (0.6745 * (x_t - X_med)) / MAD`
 4. Если `|M_i| > 3.5` -> генерируем инцидент.
 
+## 7. Frontend / SOC Dashboard
+
+Фронтенд реализуется как отдельный SPA-модуль `soc-frontend` на React + TypeScript + Vite. Он подключается не к gateway, а к `soc-decision-engine`, потому что именно этот сервис владеет SOC-данными, PostgreSQL-сущностями, REST API и WebSocket-уведомлениями.
+
+Целевая связка:
+
+```text
+SOC Frontend -> REST /api/* -> SOC Decision Engine -> PostgreSQL/Redis
+SOC Frontend -> STOMP /ws/incidents -> SOC Decision Engine -> /topic/incidents
+```
+
+Основные экраны:
+- `Login` - русскоязычная страница входа; до появления backend-auth может использовать mock/dev-auth, но структура должна быть готова к реальной авторизации;
+- `Dashboard` - сводка состояния, KPI, график активности, последние инциденты;
+- `Incidents` - таблица инцидентов с фильтрами и поиском;
+- `Incident Details` - split-screen карточка расследования: технические метрики Flink, raw JSON, AI verdict, confidence, automated response;
+- `TPP Clients` - состояние партнеров, блокировки и unblock;
+- `Reports` - агрегированные отчеты на будущих backend endpoints;
+- `Settings/Profile` - зона администратора и ролевой модели.
+
+Ролевая модель на фронте закладывается сразу:
+- `OPERATOR` - просмотр инцидентов, расследование, false positive, подтверждение блокировки и unblock при наличии backend-разрешений;
+- `ADMIN` - права оператора плюс runtime-настройки алгоритма, TTL блокировки, decision mode, LLM provider/model, observability, users/roles.
+
+До появления полноценной backend-auth фронт использует dev/mock role switch только как UX-заготовку. Реальная авторизация должна проверяться backend-слоем.
+
+Интерфейс этапа 5 фиксируется полностью русскоязычным. Основная тема - темная SOC-тема из макетов; поддержку инвертированной темы нужно заложить через CSS variables/theme-provider, чтобы не переписывать компоненты позже.
+
+Дизайн-референсы:
+- `exmples-front/Mockup1.png` - главный dashboard;
+- `exmples-front/Mockup2.png` - карточка инцидента;
+- `exmples-front/AdobeColor-My Color Theme.jpeg` - палитра;
+- `soc-dashboard-wireframes/` - Figma AI export на React/Vite, используется как визуальный референс, а не как production-код.
+
+Подробная аналитика этапа 5: `ANALYTICS_STAGE_5.md`.
+
+Актуальный архитектурный backlog по SOC Dashboard:
+- `GET /api/incidents` должен развиться от простого списка к серверной фильтрации, сортировке и пагинации по статусу, TPP, уровню риска, периоду и времени события/создания.
+- Dashboard должен получить отдельный time-series API с выбором метрики и периода агрегации: `1h`, `24h`, `7d`, `30d`.
+- Названия графиков и метрик на UI должны оставаться человекочитаемыми и не привязываться к одной внутренней Flink-метрике; текущий заголовок графика: `Динамика инцидентов безопасности`.
+- Текущий демонстрационный поток в основном приводит к `CRITICAL`/block сценариям. Для полноценного SOC UI нужны сценарии `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`, `MANUAL_REVIEW` и нормальные/пороговые окна без автоматической блокировки.
+- Flink-аналитика сейчас реализует BOLA по `Unique_Account_IDs_Count`. Будущие метрики для dashboard и rule/LLM decisioning: `Request_Rate`, `Failed_Auth_Count`, `Unique_Endpoint_Count` и BFLA/abuse-метрики после расширения raw API events.
+

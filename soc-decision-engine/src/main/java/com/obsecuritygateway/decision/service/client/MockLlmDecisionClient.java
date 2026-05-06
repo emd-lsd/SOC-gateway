@@ -29,12 +29,12 @@ public class MockLlmDecisionClient implements DecisionClientPort {
         AiVerdictResponse response = ruleBasedDecisionClient.analyze(context, prompt);
         if (response.getRiskLevel() == RiskLevel.CRITICAL) {
             response.setConfidenceScore(properties.getMockLlm().getCriticalConfidence());
-            response.setReasoningSummary("Mock LLM classified the incident as CRITICAL BOLA based on robust z-score and endpoint enumeration context.");
-            response.setReasoningText("Mocked AI verdict: the partner accessed an abnormal number of unique account resources compared with its baseline, which is consistent with BOLA.");
+            response.setReasoningSummary("Партнер резко увеличил число уникальных обращений к счетам относительно своего baseline. Картина соответствует BOLA-перебору, рекомендуется немедленная блокировка.");
+            response.setReasoningText("Mock LLM verdict: robust z-score и число уникальных account id значительно превышают нормальный профиль TPP. Это указывает на вероятную BOLA-атаку с перебором объектов доступа.");
             response.setRecommendedAction(RecommendedAction.IMMEDIATE_BLOCK);
         } else {
             response.setConfidenceScore(properties.getMockLlm().getMediumConfidence());
-            response.setReasoningSummary("Mock LLM recommends manual review because automatic block thresholds were not fully met.");
+            response.setReasoningSummary("Сигнал выглядит подозрительным, но не достигает порога автоматической блокировки. Рекомендуется ручная проверка оператором SOC.");
         }
         return response;
     }

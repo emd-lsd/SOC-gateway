@@ -33,9 +33,9 @@ public class IncidentProcessorFacade {
               "attack_type": "BOLA|BFLA|RATE_ABUSE|UNKNOWN",
               "recommended_action": "ALLOW|MONITOR|MANUAL_REVIEW|IMMEDIATE_BLOCK",
               "block_ttl_seconds": 3600,
-              "reasoning_text": "short technical explanation",
-              "reasoning_summary": "operator friendly summary",
-              "operator_note": "recommended SOC follow-up"
+              "reasoning_text": "technical explanation in Russian",
+              "reasoning_summary": "short SOC operator friendly summary in Russian",
+              "operator_note": "recommended SOC follow-up in Russian"
             }
             """;
 

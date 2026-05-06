@@ -130,6 +130,60 @@ public class AutomatedResponseService {
         return Optional.of(repository.save(response));
     }
 
+    @Transactional
+    public AutomatedResponseEntity confirmBlock(IncidentEntity incident, String actor, String comment) {
+        Instant now = Instant.now();
+        AutomatedResponseEntity response = repository.findByIncidentId(incident.getId()).orElseGet(() -> {
+            AutomatedResponseEntity manualResponse = new AutomatedResponseEntity();
+            manualResponse.setId(UUID.randomUUID());
+            manualResponse.setIncident(incident);
+            manualResponse.setActionTaken(ResponseAction.IMMEDIATE_BLOCK);
+            manualResponse.setSource(ResponseSource.SOC_OPERATOR);
+            manualResponse.setStatus(ResponseStatus.PROPOSED);
+            manualResponse.setReason(comment == null || comment.isBlank() ? "Manual block confirmed by SOC operator" : comment);
+            manualResponse.setBlockTtlSec((int) properties.getDecision().getBlockTtl().toSeconds());
+            manualResponse.setCreatedAt(now);
+            return manualResponse;
+        });
+
+        if (response.getStatus() == ResponseStatus.EXECUTED) {
+            return response;
+        }
+
+        Duration ttl = Duration.ofSeconds(response.getBlockTtlSec() == null || response.getBlockTtlSec() <= 0
+                ? properties.getDecision().getBlockTtl().toSeconds()
+                : response.getBlockTtlSec());
+        String reason = comment == null || comment.isBlank() ? response.getReason() : comment;
+        String redisKey = redisBlockService.block(incident.getTpp().getClientId(), incident.getIncidentId(), response.getId().toString(), reason, ttl);
+
+        response.setRedisKey(redisKey);
+        response.setStatus(ResponseStatus.EXECUTED);
+        response.setExecutedAt(now);
+        response.setExpiresAt(now.plus(ttl));
+        if (response.getReason() == null || response.getReason().isBlank()) {
+            response.setReason(reason);
+        }
+        tppRegistryService.updateStatus(incident.getTpp(), TppStatus.BLOCKED);
+        incidentService.updateStatus(incident, IncidentStatus.BLOCKED);
+
+        log.info(
+                "Manual block confirmed: incident_id={}, tpp_id={}, actor={}, redis_key={}, ttl_seconds={}, expires_at={}",
+                incident.getIncidentId(),
+                incident.getTpp().getClientId(),
+                actor,
+                redisKey,
+                ttl.toSeconds(),
+                response.getExpiresAt()
+        );
+        auditService.logSystemAction(incident, incident.getTpp(), AuditAction.MANUAL_BLOCK_CONFIRMED, reason, Map.of(
+                "actor", actor == null || actor.isBlank() ? "SOC_OPERATOR" : actor,
+                "response_id", response.getId().toString(),
+                "redis_key", redisKey,
+                "ttl_seconds", ttl.toSeconds()
+        ));
+        return repository.save(response);
+    }
+
     private boolean shouldBlock(AiVerdictEntity verdict) {
         return verdict.getRecommendedAction() == RecommendedAction.IMMEDIATE_BLOCK
                 && verdict.getRiskLevel().ordinal() >= RiskLevel.CRITICAL.ordinal()

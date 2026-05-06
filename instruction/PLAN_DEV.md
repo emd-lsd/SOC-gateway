@@ -102,7 +102,7 @@
 * **API для Фронтенда (То, что мы забыли явно выделить):**
 
 - [x] **Разработать REST-контроллеры (**/api/incidents**,** **/api/incidents/{id}/false-positive**).
-- [ ] **Добавить ручные endpoints:** **/api/incidents/{id}/block**, **/api/tpp/{tppId}/unblock**, **/api/tpp/{tppId}/status**. Реализованы `/api/tpp/{tppId}/unblock` и `/api/tpp/{tppId}/status`; ручное подтверждение block будет уточняться вместе с фронтом и ролевой моделью.
+- [x] **Добавить ручные endpoints:** **/api/incidents/{id}/block**, **/api/tpp/{tppId}/unblock**, **/api/tpp/{tppId}/status**. Реализованы `/api/incidents/{incidentId}/block`, `/api/tpp`, `/api/tpp/{tppId}/unblock`, `/api/tpp/{tppId}/status`, `/api/dashboard/summary` и расширенная карточка `/api/incidents/{incidentId}` для фронта.
 - [x] **Настроить WebSockets** **(**/ws/incidents**), чтобы при появлении нового инцидента фронтенд мгновенно получал уведомление без перезагрузки страницы.**
 
 * **Тестирование и smoke:**
@@ -117,10 +117,33 @@
 
 **Название модуля:** **soc-frontend** **(React + TypeScript/JavaScript)**
 
-- [ ] **Поднять базовый React-проект (Vite / Create React App).**
-- [ ] **Сверстать главный дашборд и боковое меню (в темной теме по макетам).**
-- [ ] **Интегрировать REST API: загрузка истории инцидентов при открытии страницы.**
-- [ ] **Интегрировать WebSockets: динамическое добавление новых красных/желтых плашек алертов.**
-- [ ] **Сверстать карточку расследования (Split-Screen) с отображением сырых метрик и текста от AI.**
-- [ ] **Реализовать кнопки действий (API-вызовы на разблокировку или подтверждение** **False Positive**).
+- [x] **Провести аналитику этапа 5:** зафиксирована в `ANALYTICS_STAGE_5.md`; сверены `PLAN_DEV.md`, `ARCHITECTURE.md`, `AGENTS.md`, текущие REST/WS-контракты `soc-decision-engine`, макеты `exmples-front/` и Figma-экспорт `soc-dashboard-wireframes/`.
+- [x] **Поднять отдельный модуль** **soc-frontend** **на Vite + React + TypeScript.**
+- [x] **Настроить базовую инфраструктуру фронта:** theme tokens из палитры `#121212/#BC13FE/#76E889/#FFEB00/#EC2E5F`, Vite proxy на `soc-decision-engine`, React Router, TanStack Query, theme-provider под темную и будущую инвертированную тему.
+- [x] **Сделать русскоязычный UI и страницу Login:** полноценный `/login`, mock-auth до появления backend-auth, роли `ADMIN` и `OPERATOR`.
+- [x] **Сверстать AppShell:** боковое меню Dashboard / Incidents / TPP Clients / Reports, верхняя панель, профиль пользователя, role guard.
+- [x] **Интегрировать REST API:** `GET /api/dashboard/summary`, `GET /api/incidents`, `GET /api/incidents/{incidentId}`, `POST /api/incidents/{incidentId}/false-positive`, `POST /api/incidents/{incidentId}/block`, `GET /api/tpp`, `GET /api/tpp/{tppId}/status`, `POST /api/tpp/{tppId}/unblock`, `GET /api/settings/runtime`.
+- [x] **Интегрировать WebSockets/STOMP:** endpoint `/ws/incidents`, подписка `/topic/incidents`, toast-уведомления и refetch списка инцидентов.
+- [x] **Сверстать Dashboard по макету:** KPI-карточки, activity chart, recent incidents table, system health.
+- [x] **Сверстать страницу Incidents:** таблица, поиск по `incidentId`/`tppId`, переход в карточку.
+- [x] **Сверстать карточку расследования:** split-screen с техническими метриками Flink, raw JSON, AI verdict, confidence, recommended action и automated response.
+- [x] **Заложить UI для ручных действий оператора:** false positive, unblock TPP, обязательное подтверждение блокировки через backend endpoint `/api/incidents/{incidentId}/block`.
+- [x] **Подготовить разделы TPP Clients / Reports / Settings:** рабочие части подключены к текущим ручкам, Reports сделан отдельной страницей с агрегатами, Settings/Admin Cabinet читает read-only runtime-настройки алгоритма, TTL, decision mode, LLM provider/model и observability через backend.
+- [x] **Добавить диагностику REST-запросов фронта:** `soc-decision-engine` логирует `/api/**` запросы и возвращает структурированные JSON errors, фронт показывает HTTP-причину ошибки и пишет dev-логи в browser console.
+- [x] **Исправить UX/данные после ручного прогона фронта:** авто‑скрытие WS-toast через 5-10 секунд, сортировка dashboard/incidents от новых к старым, корректное обновление карточки/списков после confirm block, компактные размеры шрифтов по макету, русскоязычный AI verdict/mock verdict для mock и реального OpenAI-compatible provider, актуальный статус TPP по Redis, а не только по историческому статусу БД.
+- [ ] **Покрыть фронт тестами:** unit/component tests для mappers/hooks/role guard и Playwright smoke для dashboard -> incident details -> action -> WS notification.
+
+**Backlog после базовой реализации этапа 5:**
+
+- [x] **Проверить frontend production build:** `npm.cmd run build`.
+- [ ] **Прогнать frontend dev server вместе с реальными backend-сервисами:** проверить dashboard, список инцидентов, карточку, WS-уведомления, false-positive, confirm block, unblock.
+- [ ] **Добавить настоящую backend-auth:** `/api/auth/login`, `/api/auth/me`, `/api/auth/logout`, JWT/session, backend role checks для `ADMIN`/`OPERATOR`.
+- [ ] **Расширить runtime settings API до изменяемого режима:** изменение TTL, decision mode, LLM provider/model, thresholds, observability; часть параметров может требовать restart и должна быть явно помечена.
+- [ ] **Расширить фильтрацию backend:** `GET /api/incidents?status=&riskLevel=&tppId=&from=&to=`, сортировка и серверная пагинация для больших данных.
+- [ ] **Добавить UI-фильтры и сортировку:** фильтры инцидентов по статусу, TPP, risk level, периоду; выбор сортировки `createdAt/eventTimestamp/risk/status/tpp`; фильтры TPP по статусу блокировки и поиску client id.
+- [ ] **Расширить dashboard analytics:** backend endpoint для временных рядов и агрегатов с выбором периода `1h/24h/7d/30d`, bucket size, metric selector; UI-контролы выбора метрики и таймлайна на dashboard.
+- [ ] **Расширить модель severity:** сейчас практический happy-path генерирует в основном `CRITICAL`; нужны сценарии и тестовые данные для `LOW/MEDIUM/HIGH`, `MANUAL_REVIEW`, нормальных/пороговых окон без блокировки.
+- [ ] **Расширить Flink-метрики:** кроме `Unique_Account_IDs_Count` добавить `Request_Rate`, `Failed_Auth_Count`, `Unique_Endpoint_Count` и другие метрики из dashboard wireframe; зафиксировать отдельные prompt strategies/контракты для новых типов атак.
+- [ ] **Сделать Reports полноценным:** период, группировка по TPP/risk/status, CSV export.
+- [ ] **Покрыть frontend unit/component tests и Playwright smoke.**
 

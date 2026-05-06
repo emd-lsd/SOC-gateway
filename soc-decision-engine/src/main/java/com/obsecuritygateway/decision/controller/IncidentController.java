@@ -1,12 +1,20 @@
 package com.obsecuritygateway.decision.controller;
 
+import com.obsecuritygateway.decision.dto.IncidentDetailsResponse;
 import com.obsecuritygateway.decision.dto.IncidentResponse;
 import com.obsecuritygateway.decision.enums.AuditAction;
 import com.obsecuritygateway.decision.enums.IncidentStatus;
+import com.obsecuritygateway.decision.repository.AiVerdictRepository;
+import com.obsecuritygateway.decision.repository.AutomatedResponseRepository;
 import com.obsecuritygateway.decision.service.AuditService;
+import com.obsecuritygateway.decision.service.AutomatedResponseService;
 import com.obsecuritygateway.decision.service.IncidentService;
+import com.obsecuritygateway.decision.service.RedisBlockService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,24 +29,48 @@ import java.util.Map;
 @RequestMapping("/api/incidents")
 public class IncidentController {
 
+    private static final Logger log = LoggerFactory.getLogger(IncidentController.class);
+
     private final IncidentService incidentService;
     private final AuditService auditService;
+    private final AiVerdictRepository aiVerdictRepository;
+    private final AutomatedResponseRepository automatedResponseRepository;
+    private final AutomatedResponseService automatedResponseService;
+    private final RedisBlockService redisBlockService;
 
-    public IncidentController(IncidentService incidentService, AuditService auditService) {
+    public IncidentController(IncidentService incidentService,
+                              AuditService auditService,
+                              AiVerdictRepository aiVerdictRepository,
+                              AutomatedResponseRepository automatedResponseRepository,
+                              AutomatedResponseService automatedResponseService,
+                              RedisBlockService redisBlockService) {
         this.incidentService = incidentService;
         this.auditService = auditService;
+        this.aiVerdictRepository = aiVerdictRepository;
+        this.automatedResponseRepository = automatedResponseRepository;
+        this.automatedResponseService = automatedResponseService;
+        this.redisBlockService = redisBlockService;
     }
 
     @GetMapping
     public Page<IncidentResponse> list(@RequestParam(defaultValue = "0") int page,
                                        @RequestParam(defaultValue = "20") int size) {
-        return incidentService.list(PageRequest.of(page, Math.min(size, 100))).map(IncidentResponse::from);
+        Page<IncidentResponse> response = incidentService.list(PageRequest.of(page, Math.min(size, 100), Sort.by(Sort.Direction.DESC, "createdAt"))).map(IncidentResponse::from);
+        log.info("Incident list loaded: page={}, size={}, returned={}, total={}", page, Math.min(size, 100), response.getNumberOfElements(), response.getTotalElements());
+        return response;
     }
 
     @GetMapping("/{incidentId}")
-    public ResponseEntity<IncidentResponse> get(@PathVariable String incidentId) {
+    public ResponseEntity<IncidentDetailsResponse> get(@PathVariable String incidentId) {
+        log.info("Incident details requested: incident_id={}", incidentId);
         return incidentService.findByIncidentId(incidentId)
-                .map(IncidentResponse::from)
+                .map(incident -> IncidentDetailsResponse.from(
+                        incident,
+                        aiVerdictRepository.findByIncidentId(incident.getId()).orElse(null),
+                        automatedResponseRepository.findByIncidentId(incident.getId()).orElse(null),
+                        redisBlockService.isBlocked(incident.getTpp().getClientId()),
+                        redisBlockService.ttl(incident.getTpp().getClientId()).map(duration -> duration.toSeconds()).orElse(null)
+                ))
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
@@ -46,11 +78,34 @@ public class IncidentController {
     @PostMapping("/{incidentId}/false-positive")
     public ResponseEntity<IncidentResponse> markFalsePositive(@PathVariable String incidentId,
                                                               @RequestParam(defaultValue = "Marked as false positive") String comment) {
+        log.info("Incident false-positive requested: incident_id={}", incidentId);
         return incidentService.findByIncidentId(incidentId)
                 .map(incident -> {
                     incidentService.updateStatus(incident, IncidentStatus.FALSE_POSITIVE);
                     auditService.logSystemAction(incident, incident.getTpp(), AuditAction.FALSE_POSITIVE_MARKED, comment, Map.of("actor", "SOC_OPERATOR"));
                     return ResponseEntity.ok(IncidentResponse.from(incident));
+                })
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    @PostMapping("/{incidentId}/block")
+    public ResponseEntity<IncidentDetailsResponse> confirmBlock(@PathVariable String incidentId,
+                                                                @RequestParam(defaultValue = "SOC_OPERATOR") String actor,
+                                                                @RequestParam(defaultValue = "Manual block confirmed") String comment) {
+        log.info("Incident manual block confirmation requested: incident_id={}, actor={}", incidentId, actor);
+        return incidentService.findByIncidentId(incidentId)
+                .map(incident -> {
+                    automatedResponseService.confirmBlock(incident, actor, comment);
+                    IncidentDetailsResponse response = incidentService.findByIncidentId(incidentId)
+                            .map(updated -> IncidentDetailsResponse.from(
+                                    updated,
+                                    aiVerdictRepository.findByIncidentId(updated.getId()).orElse(null),
+                                    automatedResponseRepository.findByIncidentId(updated.getId()).orElse(null),
+                                    redisBlockService.isBlocked(updated.getTpp().getClientId()),
+                                    redisBlockService.ttl(updated.getTpp().getClientId()).map(duration -> duration.toSeconds()).orElse(null)
+                            ))
+                            .orElseGet(() -> IncidentDetailsResponse.from(incident, null, null));
+                    return ResponseEntity.ok(response);
                 })
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }

@@ -40,3 +40,7 @@ __pycache__/
 /instruction/**
 /dump/**
 /.env-llm
+/soc-dashboard-wireframes/
+/exmples-front/
+/soc-frontend/node_modules/
+/soc-frontend/dist/

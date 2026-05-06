@@ -29,4 +29,15 @@ class RedisBlockServiceTest {
         assertEquals("block:tpp:client_A", key);
         verify(valueOperations).set(eq("block:tpp:client_A"), startsWith("{"), eq(Duration.ofSeconds(60)));
     }
+
+    @Test
+    void readsActualBlockPresenceAndTtlFromRedis() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        when(redisTemplate.hasKey("block:tpp:client_A")).thenReturn(true);
+        when(redisTemplate.getExpire("block:tpp:client_A")).thenReturn(42L);
+        RedisBlockService service = new RedisBlockService(redisTemplate, SocDecisionPropertiesFactory.defaults(), new ObjectMapper());
+
+        assertEquals(true, service.isBlocked("client_A"));
+        assertEquals(Duration.ofSeconds(42), service.ttl("client_A").orElseThrow());
+    }
 }

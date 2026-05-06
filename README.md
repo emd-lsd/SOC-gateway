@@ -710,6 +710,174 @@ powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-gateway.ps
 
 Примечание: smoke-скрипты читают `raw-api-logs` через `--from-beginning`, поэтому в выводе могут быть старые сообщения из предыдущих прогонов. Это нормально; скрипты проверяют наличие нужных событий по `tpp_id`, `response_status` и endpoint-паттернам.
 
+## SOC Frontend
+
+Фронт этапа 5 лежит в `soc-frontend/`. Это отдельный Vite + React + TypeScript модуль с русскоязычным SOC UI, темной темой, mock-login, ролями `OPERATOR`/`ADMIN`, REST-интеграцией с `soc-decision-engine` и STOMP-подпиской на `/topic/incidents`.
+
+Реализованные экраны:
+- `/login` - вход в систему, пока через mock-auth;
+- `/dashboard` - KPI, график и последние инциденты;
+- `/incidents` - список и поиск инцидентов;
+- `/incidents/:incidentId` - карточка расследования, AI verdict, automated response и действия оператора;
+- `/tpp-clients` - список TPP и снятие блокировки;
+- `/reports` - базовая страница отчетов;
+- `/settings` - admin-only кабинет runtime-настроек, читает текущие значения из `soc-decision-engine`.
+
+Frontend использует Vite proxy для REST:
+
+```text
+/api -> http://localhost:8081
+```
+
+WebSocket подключается напрямую:
+
+```text
+ws://localhost:8081/ws/incidents
+```
+
+Если нужно переопределить адреса:
+
+```powershell
+$env:VITE_SOC_API_URL = "http://localhost:8081"
+$env:VITE_SOC_WS_URL = "ws://localhost:8081/ws/incidents"
+```
+
+### Локальный запуск фронта
+
+Нужен Node.js с `npm`. Frontend build проверен командой `npm.cmd run build`.
+
+```powershell
+cd soc-frontend
+npm install
+npm run dev
+```
+
+Если PowerShell блокирует `npm.ps1` политикой выполнения скриптов, используй `npm.cmd`:
+
+```powershell
+cd soc-frontend
+npm.cmd install
+npm.cmd run dev
+```
+
+Открыть:
+
+```text
+http://localhost:5173
+```
+
+Для production-сборки:
+
+```powershell
+cd soc-frontend
+npm run build
+```
+
+Проверенная команда для PowerShell при заблокированном `npm.ps1`:
+
+```powershell
+cd soc-frontend
+npm.cmd run build
+```
+
+### Полный ручной запуск с фронтом
+
+1. Поднять инфраструктуру:
+
+```powershell
+docker compose up -d
+docker compose ps
+```
+
+2. Запустить gateway:
+
+```powershell
+.\mvnw.cmd spring-boot:run
+```
+
+3. Запустить Flink с короткими окнами:
+
+```powershell
+.\mvnw.cmd -f .\flink-anomaly-detector\pom.xml package -DskipTests
+java -jar flink-anomaly-detector\target\flink-anomaly-detector-0.0.1-SNAPSHOT.jar --bootstrap-servers=localhost:9094 --input-topic=raw-api-logs --output-topic=security-incidents --group-id=flink-manual-frontend-1 --starting-offsets=latest --window-size=PT20S --window-slide=PT10S --watermark-out-of-orderness=PT1S --history-capacity=10 --min-history-windows=2 --min-absolute-increase=5 --threshold=3.5
+```
+
+4. Запустить SOC Decision Engine:
+
+```powershell
+.\mvnw.cmd -f .\soc-decision-engine\pom.xml package -DskipTests
+java -jar soc-decision-engine\target\soc-decision-engine-0.0.1-SNAPSHOT.jar --soc.decision.mode=mock-llm --spring.kafka.consumer.group-id=soc-frontend-manual-1
+```
+
+Если нужно проверить операторское подтверждение блокировки, включить human approval:
+
+```powershell
+java -jar soc-decision-engine\target\soc-decision-engine-0.0.1-SNAPSHOT.jar --soc.decision.mode=llm --soc.decision.require-human-approval-for-block=true --spring.kafka.consumer.group-id=soc-frontend-approval-1
+```
+
+5. Запустить фронт:
+
+```powershell
+cd soc-frontend
+npm install
+npm run dev
+```
+
+6. Запустить генератор:
+
+```powershell
+python traffic_generator.py --gateway-url http://localhost:8080 --attack-min-interval 1 --attack-max-interval 1 --attack-min-requests 20 --attack-max-requests 30 --normal-min-delay 0.1 --normal-max-delay 0.2
+```
+
+7. Проверить руками:
+- зайти на `http://localhost:5173`;
+- войти как `Оператор SOC`;
+- открыть `Инциденты` и карточку последнего инцидента;
+- увидеть AI verdict и automated response;
+- при `require-human-approval-for-block=true` нажать `Подтвердить блокировку`;
+- открыть `TPP клиенты` и проверить статус `Заблокирован`;
+- проверить, что traffic generator начинает получать `[BLOCKED]`.
+
+### Backend API для фронта
+
+Добавлено/используется:
+- `GET /api/dashboard/summary`;
+- `GET /api/incidents`;
+- `GET /api/incidents/{incidentId}` - расширенная карточка с incident/verdict/response;
+- `POST /api/incidents/{incidentId}/false-positive`;
+- `POST /api/incidents/{incidentId}/block`;
+- `GET /api/tpp`;
+- `GET /api/tpp/{tppId}/status`;
+- `POST /api/tpp/{tppId}/unblock`;
+- `GET /api/settings/runtime`;
+- `STOMP /ws/incidents`, subscription `/topic/incidents`.
+
+Для диагностики UI-запросов `soc-decision-engine` логирует каждый `/api/**` запрос на `INFO`: метод, путь, HTTP-статус и время выполнения. Необработанные ошибки возвращаются как JSON с `status`, `error`, `message`, `path`, `timestamp` и пишутся в логи со stacktrace. На фронте в dev-режиме REST-запросы дополнительно видны в browser console с префиксом `[SOC UI]`.
+
+Актуальные UX/данные фронта:
+- уведомление о новом инциденте скрывается автоматически примерно через 7 секунд или по клику;
+- списки инцидентов и данные dashboard запрашиваются от новых к старым (`createdAt DESC`);
+- график dashboard строится по последним инцидентам в хронологическом порядке внутри выбранного recent-набора;
+- карточка инцидента получает `tppCurrentlyBlocked` и `tppBlockTtlSeconds`, поэтому кнопка подтверждения блокировки отключается, если Redis-блокировка уже активна;
+- TPP clients показывает текущую блокировку по Redis, а не только исторический статус `tpp_registry.status`;
+- mock-LLM verdict для оператора возвращает русскоязычный `reasoning_summary`;
+- prompt для реального OpenAI-compatible LLM provider требует возвращать `reasoning_text`, `reasoning_summary` и `operator_note` на русском языке, при этом enum-поля контракта остаются английскими.
+
+### Frontend backlog
+
+Что осталось добить:
+- прогнать frontend dev server вместе с реальными backend-сервисами и проверить UI-сценарии руками;
+- добавить настоящую backend-auth и заменить mock-login;
+- добавить backend role checks для `ADMIN`/`OPERATOR`;
+- расширить серверные фильтры инцидентов;
+- добавить UI-фильтры и выбор сортировки по статусу, TPP, risk level, периоду, времени создания/события и severity;
+- расширить dashboard analytics: выбор метрики и периода `1h/24h/7d/30d`, backend time-series endpoint, bucket aggregation;
+- добавить разные уровни severity и демонстрационные сценарии `LOW/MEDIUM/HIGH/CRITICAL`, а не только критические блокировки;
+- расширить Flink-метрики beyond `Unique_Account_IDs_Count`: `Request_Rate`, `Failed_Auth_Count`, `Unique_Endpoint_Count`;
+- сделать изменяемый runtime settings API с audit trail; текущий `/api/settings/runtime` пока read-only;
+- развить Reports: фильтры периода, группировки, CSV export;
+- добавить Vitest/React Testing Library и Playwright smoke.
+
 ## Java-тесты
 
 Запуск unit и lightweight integration тестов gateway:

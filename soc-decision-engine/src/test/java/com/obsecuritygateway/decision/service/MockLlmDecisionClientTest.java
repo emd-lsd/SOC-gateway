@@ -31,6 +31,6 @@ class MockLlmDecisionClientTest {
 
         assertEquals(RiskLevel.CRITICAL, verdict.getRiskLevel());
         assertEquals(0.95, verdict.getConfidenceScore());
-        assertTrue(verdict.getReasoningSummary().contains("Mock LLM"));
+        assertTrue(verdict.getReasoningSummary().contains("BOLA-перебору"));
     }
 }

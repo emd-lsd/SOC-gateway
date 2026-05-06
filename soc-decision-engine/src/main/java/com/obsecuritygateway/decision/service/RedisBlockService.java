@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
 
 @Service
 public class RedisBlockService {
@@ -40,5 +41,17 @@ public class RedisBlockService {
 
     public void unblock(String tppId) {
         redisTemplate.delete(properties.getRedis().getBlockKeyPrefix() + tppId);
+    }
+
+    public boolean isBlocked(String tppId) {
+        return Boolean.TRUE.equals(redisTemplate.hasKey(properties.getRedis().getBlockKeyPrefix() + tppId));
+    }
+
+    public Optional<Duration> ttl(String tppId) {
+        Long seconds = redisTemplate.getExpire(properties.getRedis().getBlockKeyPrefix() + tppId);
+        if (seconds == null || seconds < 0) {
+            return Optional.empty();
+        }
+        return Optional.of(Duration.ofSeconds(seconds));
     }
 }
