@@ -41,7 +41,7 @@ soc:
     mode: ${SOC_DECISION_MODE:mock-llm}
     block-threshold-risk: CRITICAL
     block-min-confidence: ${SOC_BLOCK_MIN_CONFIDENCE:0.90}
-    block-ttl: ${SOC_BLOCK_TTL:PT1H}
+    block-ttl: ${SOC_BLOCK_TTL:PT3M}
     fail-open-on-llm-error: false
     require-human-approval-for-block: ${SOC_REQUIRE_HUMAN_APPROVAL_FOR_BLOCK:false}
     critical-z-score: ${SOC_CRITICAL_Z_SCORE:3.5}

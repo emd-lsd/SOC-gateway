@@ -325,7 +325,7 @@ SOC Decision Engine настраивается в `soc-decision-engine/src/main/
 - `server.port`: порт backend, по умолчанию `8081`.
 - `soc.decision.mode`: `mock-llm`, `rule-based`, `llm`, `llm-with-rule-fallback`, `ollama`; по умолчанию `mock-llm`.
 - `soc.decision.block-min-confidence`: минимальная уверенность для автоблокировки, по умолчанию `0.90`.
-- `soc.decision.block-ttl`: TTL Redis-блокировки, по умолчанию `PT1H`; можно переопределить через `SOC_BLOCK_TTL`, например `PT10M` для короткой ручной проверки.
+- `soc.decision.block-ttl`: TTL Redis-блокировки, по умолчанию `PT3M`; можно переопределить через `SOC_BLOCK_TTL`, например `PT10M` для короткой ручной проверки.
 - `soc.decision.require-human-approval-for-block`: если `true`, сервис создает `automated_responses` со статусом `PROPOSED`, но не пишет Redis.
 - `soc.kafka.incidents-topic`: входной topic, по умолчанию `security-incidents`.
 - `soc.kafka.consumer-enabled`: включает Kafka listener.
