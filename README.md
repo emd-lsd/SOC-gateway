@@ -826,6 +826,7 @@ npm run dev
 6. Запустить генератор:
 
 ```powershell
+.\.venv\Scripts\Activate.ps1
 python traffic_generator.py --gateway-url http://localhost:8080 --attack-min-interval 1 --attack-max-interval 1 --attack-min-requests 20 --attack-max-requests 30 --normal-min-delay 0.1 --normal-max-delay 0.2
 ```
 
@@ -842,7 +843,9 @@ python traffic_generator.py --gateway-url http://localhost:8080 --attack-min-int
 
 Добавлено/используется:
 - `GET /api/dashboard/summary`;
+- `GET /api/dashboard/timeseries?metric=incidents_count&period=24h`;
 - `GET /api/incidents`;
+- `GET /api/incidents?status=BLOCKED&riskLevel=CRITICAL&tppId=client_A&from=2026-05-06T00:00:00Z&to=2026-05-07T00:00:00Z&search=client&sort=createdAt&direction=desc`;
 - `GET /api/incidents/{incidentId}` - расширенная карточка с incident/verdict/response;
 - `POST /api/incidents/{incidentId}/false-positive`;
 - `POST /api/incidents/{incidentId}/block`;
@@ -857,7 +860,10 @@ python traffic_generator.py --gateway-url http://localhost:8080 --attack-min-int
 Актуальные UX/данные фронта:
 - уведомление о новом инциденте скрывается автоматически примерно через 7 секунд или по клику;
 - списки инцидентов и данные dashboard запрашиваются от новых к старым (`createdAt DESC`);
-- график dashboard строится по последним инцидентам в хронологическом порядке внутри выбранного recent-набора;
+- список инцидентов поддерживает серверные фильтры по статусу, уровню риска, TPP, периоду, поиску и выбор сортировки;
+- график dashboard строится через `/api/dashboard/timeseries`, поддерживает выбор метрики и периода `1h/24h/7d/30d`;
+- заголовок верхней панели: `Мониторинг Open Banking API`;
+- заголовок графика dashboard: `Динамика инцидентов безопасности`;
 - карточка инцидента получает `tppCurrentlyBlocked` и `tppBlockTtlSeconds`, поэтому кнопка подтверждения блокировки отключается, если Redis-блокировка уже активна;
 - TPP clients показывает текущую блокировку по Redis, а не только исторический статус `tpp_registry.status`;
 - mock-LLM verdict для оператора возвращает русскоязычный `reasoning_summary`;
@@ -869,9 +875,8 @@ python traffic_generator.py --gateway-url http://localhost:8080 --attack-min-int
 - прогнать frontend dev server вместе с реальными backend-сервисами и проверить UI-сценарии руками;
 - добавить настоящую backend-auth и заменить mock-login;
 - добавить backend role checks для `ADMIN`/`OPERATOR`;
-- расширить серверные фильтры инцидентов;
-- добавить UI-фильтры и выбор сортировки по статусу, TPP, risk level, периоду, времени создания/события и severity;
-- расширить dashboard analytics: выбор метрики и периода `1h/24h/7d/30d`, backend time-series endpoint, bucket aggregation;
+- расширить фильтры TPP по статусу блокировки и поиску client id;
+- доработать dashboard analytics до richer metrics после расширения Flink/raw events;
 - добавить разные уровни severity и демонстрационные сценарии `LOW/MEDIUM/HIGH/CRITICAL`, а не только критические блокировки;
 - расширить Flink-метрики beyond `Unique_Account_IDs_Count`: `Request_Rate`, `Failed_Auth_Count`, `Unique_Endpoint_Count`;
 - сделать изменяемый runtime settings API с audit trail; текущий `/api/settings/runtime` пока read-only;

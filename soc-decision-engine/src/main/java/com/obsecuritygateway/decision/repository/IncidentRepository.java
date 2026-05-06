@@ -5,11 +5,12 @@ import com.obsecuritygateway.decision.enums.IncidentStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
 import java.util.Optional;
 import java.util.UUID;
 
-public interface IncidentRepository extends JpaRepository<IncidentEntity, UUID> {
+public interface IncidentRepository extends JpaRepository<IncidentEntity, UUID>, JpaSpecificationExecutor<IncidentEntity> {
 
     Optional<IncidentEntity> findByIncidentId(String incidentId);
 

@@ -53,7 +53,7 @@ export function AppShell() {
         <header className="topbar">
           <div>
             <div className="page-eyebrow">Центр мониторинга и реагирования</div>
-            <h1>Безопасность Open Banking</h1>
+            <h1>Мониторинг Open Banking API</h1>
           </div>
           <div className="topbar-actions">
             <button className="icon-button" onClick={toggleTheme} title="Переключить тему">

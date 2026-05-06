@@ -1,14 +1,20 @@
 import { requestJson } from "../../shared/api/httpClient";
 import type { PageResponse } from "../common/model";
-import type { DashboardSummary, IncidentDetails, IncidentListItem } from "./model";
+import type { DashboardMetric, DashboardPeriod, DashboardSummary, DashboardTimeseries, IncidentDetails, IncidentListItem, IncidentQuery } from "./model";
 
 export function getDashboardSummary() {
   return requestJson<DashboardSummary>("/api/dashboard/summary");
 }
 
-export function getIncidents(page = 0, size = 20) {
+export function getDashboardTimeseries(metric: DashboardMetric, period: DashboardPeriod) {
+  return requestJson<DashboardTimeseries>("/api/dashboard/timeseries", {
+    query: { metric, period }
+  });
+}
+
+export function getIncidents(query: IncidentQuery = {}) {
   return requestJson<PageResponse<IncidentListItem>>("/api/incidents", {
-    query: { page, size }
+    query: { page: 0, size: 20, ...query }
   });
 }
 

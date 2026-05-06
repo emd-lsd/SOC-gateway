@@ -155,8 +155,8 @@ SOC Frontend -> STOMP /ws/incidents -> SOC Decision Engine -> /topic/incidents
 Подробная аналитика этапа 5: `ANALYTICS_STAGE_5.md`.
 
 Актуальный архитектурный backlog по SOC Dashboard:
-- `GET /api/incidents` должен развиться от простого списка к серверной фильтрации, сортировке и пагинации по статусу, TPP, уровню риска, периоду и времени события/создания.
-- Dashboard должен получить отдельный time-series API с выбором метрики и периода агрегации: `1h`, `24h`, `7d`, `30d`.
+- `GET /api/incidents` развился от простого списка к серверной фильтрации, сортировке и пагинации по статусу, TPP, уровню риска, периоду и времени события/создания.
+- Dashboard получил отдельный time-series API `GET /api/dashboard/timeseries` с выбором метрики и периода агрегации: `1h`, `24h`, `7d`, `30d`.
 - Названия графиков и метрик на UI должны оставаться человекочитаемыми и не привязываться к одной внутренней Flink-метрике; текущий заголовок графика: `Динамика инцидентов безопасности`.
 - Текущий демонстрационный поток в основном приводит к `CRITICAL`/block сценариям. Для полноценного SOC UI нужны сценарии `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`, `MANUAL_REVIEW` и нормальные/пороговые окна без автоматической блокировки.
 - Flink-аналитика сейчас реализует BOLA по `Unique_Account_IDs_Count`. Будущие метрики для dashboard и rule/LLM decisioning: `Request_Rate`, `Failed_Auth_Count`, `Unique_Endpoint_Count` и BFLA/abuse-метрики после расширения raw API events.

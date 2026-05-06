@@ -3,6 +3,7 @@ package com.obsecuritygateway.decision.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.obsecuritygateway.decision.dto.SecurityIncidentEvent;
+import com.obsecuritygateway.decision.dto.IncidentFilterRequest;
 import com.obsecuritygateway.decision.entity.IncidentEntity;
 import com.obsecuritygateway.decision.entity.TppRegistryEntity;
 import com.obsecuritygateway.decision.enums.IncidentStatus;
@@ -72,6 +73,10 @@ public class IncidentService {
     @Transactional(readOnly = true)
     public Page<IncidentEntity> list(Pageable pageable) {
         return repository.findAll(pageable);
+    }
+
+    public Page<IncidentEntity> list(IncidentFilterRequest filter, Pageable pageable) {
+        return repository.findAll(IncidentSpecifications.byFilter(filter), pageable);
     }
 
     @Transactional(readOnly = true)

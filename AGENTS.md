@@ -63,6 +63,7 @@ Flink связан с gateway через Kafka topic `raw-api-logs`. SOC Decisio
 - OpenAI-compatible client реализован через официальный SDK `com.openai:openai-java`; режим по умолчанию остается `mock-llm`.
 - Смысловые observability-логи во Flink и `soc-decision-engine`: детекция инцидента, запуск decisioning, вызов mock/rule-based/LLM клиента, сохранение вердикта и выполнение Redis-блокировки.
 - Базовая реализация этапа 5: `soc-frontend` на Vite + React + TypeScript, русский UI, mock-login, роли `OPERATOR`/`ADMIN`, dashboard/incidents/details/tpp/reports/settings, REST + STOMP интеграция. Admin settings читает текущую конфигурацию через `GET /api/settings/runtime`.
+- Реализованы backlog-пункты 18.1/18.2 этапа 5: `GET /api/incidents` поддерживает серверные фильтры/сортировку, `GET /api/dashboard/timeseries` отдает time-series для dashboard, фронт получил UI-контролы фильтрации, сортировки, выбора метрики и периода.
 
 Текущий результат этапа 4: при получении CRITICAL-инцидента SOC Decision Engine сохраняет инцидент, формирует structured verdict в режиме `mock-llm`, создает `automated_responses`, пишет audit log и Redis key `block:tpp:{id}`. Полный end-to-end smoke `Gateway -> raw-api-logs -> Flink -> security-incidents -> SOC Decision Engine -> Redis -> Gateway 403` успешно проверен на поднятой инфраструктуре.
 
@@ -620,7 +621,7 @@ security.audit.kafka-topic-auto-create=false
 
 14. Продуктовые решения по фронту: интерфейс полностью русский, основная тема темная с заложенной поддержкой инвертированной темы через theme-provider/CSS variables, `/login` обязателен, роли `OPERATOR` и `ADMIN` закладываются сразу. `OPERATOR` может подтверждать блокировку инцидента через `POST /api/incidents/{incidentId}/block`. `ADMIN` имеет кабинет runtime-настроек алгоритма, TTL, decision mode, LLM provider/model, users/roles и observability; до появления settings API часть параметров read-only.
 
-15. Для фронта добавлены backend endpoints: `GET /api/dashboard/summary`, расширенный `GET /api/incidents/{incidentId}`, `POST /api/incidents/{incidentId}/block`, `GET /api/tpp`, `GET /api/settings/runtime`. `POST /api/incidents/{incidentId}/block` выполняет Redis block, обновляет incident/response и пишет audit.
+15. Для фронта добавлены backend endpoints: `GET /api/dashboard/summary`, `GET /api/dashboard/timeseries`, фильтруемый `GET /api/incidents`, расширенный `GET /api/incidents/{incidentId}`, `POST /api/incidents/{incidentId}/block`, `GET /api/tpp`, `GET /api/settings/runtime`. `POST /api/incidents/{incidentId}/block` выполняет Redis block, обновляет incident/response и пишет audit.
 
 16. `soc-decision-engine` логирует `/api/**` запросы через `ApiRequestLoggingFilter`: метод, путь, статус, время выполнения. `ApiExceptionHandler` возвращает структурированный JSON error response и пишет stacktrace в лог, чтобы ошибки фронта были видны в backend-консоли.
 
@@ -648,8 +649,8 @@ security.audit.kafka-topic-auto-create=false
 - прогнать `soc-frontend` dev server вместе с реальными backend-сервисами и проверить UI-сценарии руками;
 - добавить настоящую backend-auth и role checks;
 - добавить изменяемый runtime settings API для admin cabinet; read-only endpoint уже есть;
-- добавить серверные и UI-фильтры инцидентов/TPP, включая выбор сортировки;
-- расширить dashboard analytics: metric selector, периоды `1h/24h/7d/30d`, time-series endpoint и bucket aggregation;
+- добавить фильтры TPP по актуальной Redis-блокировке и поиску client id;
+- расширить dashboard analytics после появления новых Flink/raw metrics;
 - расширить severity/modeling: сценарии `LOW/MEDIUM/HIGH/CRITICAL`, `MANUAL_REVIEW`, некритические аномалии без блокировки;
 - расширить Flink-метрики: `Request_Rate`, `Failed_Auth_Count`, `Unique_Endpoint_Count` помимо `Unique_Account_IDs_Count`;
 - развить Reports и frontend tests.

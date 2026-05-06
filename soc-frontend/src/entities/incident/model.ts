@@ -13,7 +13,9 @@ export type IncidentListItem = {
   incidentId: string;
   tppId: string;
   status: IncidentStatus;
+  riskLevel: RiskLevel | null;
   eventTimestamp: string;
+  createdAt: string;
   trippedMetric: string;
   currentWindowValue: number | null;
   robustZScore: number | null;
@@ -83,4 +85,31 @@ export type DashboardSummary = {
   blockedTpp: number;
   lastIncidentAt: string | null;
   systemStatus: string;
+};
+
+export type IncidentQuery = {
+  page?: number;
+  size?: number;
+  status?: IncidentStatus | "";
+  riskLevel?: RiskLevel | "";
+  tppId?: string;
+  from?: string;
+  to?: string;
+  search?: string;
+  sort?: "createdAt" | "eventTimestamp" | "status" | "tppId" | "riskLevel";
+  direction?: "asc" | "desc";
+};
+
+export type DashboardMetric = "incidents_count" | "critical_incidents_count" | "blocked_tpp_count";
+export type DashboardPeriod = "1h" | "24h" | "7d" | "30d";
+
+export type DashboardTimeseries = {
+  metric: DashboardMetric;
+  period: DashboardPeriod;
+  bucket: string;
+  points: Array<{
+    bucketStart: string;
+    bucketEnd: string;
+    value: number;
+  }>;
 };

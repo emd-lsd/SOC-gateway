@@ -10,6 +10,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -31,6 +32,9 @@ public class IncidentEntity {
     @ManyToOne(fetch = FetchType.EAGER, optional = false)
     @JoinColumn(name = "tpp_id")
     private TppRegistryEntity tpp;
+
+    @OneToOne(mappedBy = "incident", fetch = FetchType.LAZY)
+    private AiVerdictEntity aiVerdict;
 
     @Column(name = "event_timestamp", nullable = false)
     private Instant eventTimestamp;
@@ -105,6 +109,14 @@ public class IncidentEntity {
 
     public void setTpp(TppRegistryEntity tpp) {
         this.tpp = tpp;
+    }
+
+    public AiVerdictEntity getAiVerdict() {
+        return aiVerdict;
+    }
+
+    public void setAiVerdict(AiVerdictEntity aiVerdict) {
+        this.aiVerdict = aiVerdict;
     }
 
     public Instant getEventTimestamp() {

@@ -818,6 +818,9 @@ npm run dev
 - тесты backend repository/controller на корректную фильтрацию и сортировку;
 - frontend unit tests для формирования query params и состояния фильтров.
 
+# Комментарий: почему-то теперь в поле поиска по tpp и в поле поиска общем по IncidentId или tpp только начинаешь вводить символ и сразу тебя выкидывает из строки поиска, я так понимаю это из-за жесткого обновления по сокету или типа того? Этот момент хотелось бы починить.
+# В остальном все работает, все фильтры корректные, клево, спасибо!
+
 ### 18.2 Dashboard analytics: метрики и таймлайны
 
 Текущее состояние:
@@ -910,3 +913,24 @@ Frontend:
 - unit tests для API query builders/filter state;
 - component tests для incident filters, metric selector, time range selector;
 - Playwright smoke: login -> dashboard -> filters -> incident details -> action -> websocket notification.
+
+## 19. Реализация backlog 18.1 и 18.2
+
+Выполнено:
+- `GET /api/incidents` получил серверные параметры `status`, `riskLevel`, `tppId`, `from`, `to`, `search`, `sort`, `direction`, сохранив пагинацию `page/size`.
+- Сортировка поддерживает `createdAt`, `eventTimestamp`, `status`, `tppId`, `riskLevel`.
+- В list DTO инцидента добавлены `riskLevel` и `createdAt`, чтобы фронт мог показывать риск и корректно сортировать/объяснять данные.
+- Добавлен `GET /api/dashboard/timeseries?metric=&period=&bucket=`. Базовые метрики: `incidents_count`, `critical_incidents_count`, `blocked_tpp_count`. Периоды: `1h`, `24h`, `7d`, `30d`.
+- Dashboard UI получил выбор метрики и периода. График больше не строится из последних строк таблицы, а читает отдельный time-series endpoint.
+- Страница Incidents получила UI-фильтры по статусу, риску, TPP, периоду, поиску и выбор сортировки.
+- Заголовок верхней панели заменен на `Мониторинг Open Banking API`; график называется `Динамика инцидентов безопасности`.
+
+Проверка:
+- `soc-decision-engine`: добавлены unit-тесты `IncidentControllerTest` и `DashboardControllerTest`.
+- `.\mvnw.cmd -f .\soc-decision-engine\pom.xml test` проходит: 15 tests, failures 0.
+- `npm.cmd run build` для `soc-frontend` проходит; остается только стандартный Vite warning о размере чанка.
+
+Что остается после 18.1/18.2:
+- TPP filters по текущей Redis-блокировке и поиску client id.
+- Более богатые dashboard metrics после расширения Flink/raw events: `Request_Rate`, `Failed_Auth_Count`, `Unique_Endpoint_Count`.
+- Playwright smoke для ручного SOC workflow и frontend unit/component tests.

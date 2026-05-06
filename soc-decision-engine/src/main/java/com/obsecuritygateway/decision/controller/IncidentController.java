@@ -1,9 +1,11 @@
 package com.obsecuritygateway.decision.controller;
 
 import com.obsecuritygateway.decision.dto.IncidentDetailsResponse;
+import com.obsecuritygateway.decision.dto.IncidentFilterRequest;
 import com.obsecuritygateway.decision.dto.IncidentResponse;
 import com.obsecuritygateway.decision.enums.AuditAction;
 import com.obsecuritygateway.decision.enums.IncidentStatus;
+import com.obsecuritygateway.decision.enums.RiskLevel;
 import com.obsecuritygateway.decision.repository.AiVerdictRepository;
 import com.obsecuritygateway.decision.repository.AutomatedResponseRepository;
 import com.obsecuritygateway.decision.service.AuditService;
@@ -23,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
 import java.util.Map;
 
 @RestController
@@ -54,9 +57,25 @@ public class IncidentController {
 
     @GetMapping
     public Page<IncidentResponse> list(@RequestParam(defaultValue = "0") int page,
-                                       @RequestParam(defaultValue = "20") int size) {
-        Page<IncidentResponse> response = incidentService.list(PageRequest.of(page, Math.min(size, 100), Sort.by(Sort.Direction.DESC, "createdAt"))).map(IncidentResponse::from);
-        log.info("Incident list loaded: page={}, size={}, returned={}, total={}", page, Math.min(size, 100), response.getNumberOfElements(), response.getTotalElements());
+                                       @RequestParam(defaultValue = "20") int size,
+                                       @RequestParam(required = false) IncidentStatus status,
+                                       @RequestParam(required = false) RiskLevel riskLevel,
+                                       @RequestParam(required = false) String tppId,
+                                       @RequestParam(required = false) Instant from,
+                                       @RequestParam(required = false) Instant to,
+                                       @RequestParam(required = false) String search,
+                                       @RequestParam(defaultValue = "createdAt") String sort,
+                                       @RequestParam(defaultValue = "desc") String direction) {
+        int requestedSize = Math.min(size, 100);
+        IncidentFilterRequest filter = new IncidentFilterRequest(status, riskLevel, tppId, from, to, search);
+        Page<IncidentResponse> response = incidentService.list(
+                        filter,
+                        PageRequest.of(page, requestedSize, resolveSort(sort, direction))
+                )
+                .map(incident -> IncidentResponse.from(incident, aiVerdictRepository.findByIncidentId(incident.getId()).orElse(null)));
+        log.info("Incident list loaded: page={}, size={}, status={}, risk_level={}, tpp_id={}, from={}, to={}, search_present={}, sort={}, direction={}, returned={}, total={}",
+                page, requestedSize, status, riskLevel, tppId, from, to, search != null && !search.isBlank(), sort, direction,
+                response.getNumberOfElements(), response.getTotalElements());
         return response;
     }
 
@@ -108,5 +127,16 @@ public class IncidentController {
                     return ResponseEntity.ok(response);
                 })
                 .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    private Sort resolveSort(String sort, String direction) {
+        Sort.Direction sortDirection = "asc".equalsIgnoreCase(direction) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        return switch (sort) {
+            case "eventTimestamp" -> Sort.by(sortDirection, "eventTimestamp");
+            case "status" -> Sort.by(sortDirection, "status");
+            case "tppId" -> Sort.by(sortDirection, "tpp.clientId");
+            case "riskLevel" -> Sort.by(sortDirection, "aiVerdict.riskLevel");
+            default -> Sort.by(sortDirection, "createdAt");
+        };
     }
 }

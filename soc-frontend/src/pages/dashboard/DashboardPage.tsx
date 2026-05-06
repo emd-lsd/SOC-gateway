@@ -1,34 +1,53 @@
+import { useState } from "react";
 import { Activity, AlertTriangle, ShieldCheck, Users } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { getDashboardSummary, getIncidents } from "../../entities/incident/api";
+import { getDashboardSummary, getDashboardTimeseries, getIncidents } from "../../entities/incident/api";
+import type { DashboardMetric, DashboardPeriod } from "../../entities/incident/model";
 import { queryKeys } from "../../shared/api/queryKeys";
 import { describeError } from "../../shared/api/errors";
 import { ErrorBlock, LoadingBlock } from "../../shared/ui/StateBlocks";
 import { formatDateTime, formatNumber } from "../../shared/lib/format";
 import { IncidentTable } from "../../widgets/incident-table/IncidentTable";
 
-export function DashboardPage() {
-  const summaryQuery = useQuery({ queryKey: queryKeys.dashboardSummary, queryFn: getDashboardSummary });
-  const incidentsQuery = useQuery({ queryKey: queryKeys.incidents(0, 8), queryFn: () => getIncidents(0, 8) });
+const metricOptions: Array<{ value: DashboardMetric; label: string }> = [
+  { value: "incidents_count", label: "Все инциденты" },
+  { value: "critical_incidents_count", label: "Критические инциденты" },
+  { value: "blocked_tpp_count", label: "Заблокированные TPP" }
+];
 
-  if (summaryQuery.isLoading || incidentsQuery.isLoading) {
+const periodOptions: Array<{ value: DashboardPeriod; label: string }> = [
+  { value: "1h", label: "1 час" },
+  { value: "24h", label: "24 часа" },
+  { value: "7d", label: "7 дней" },
+  { value: "30d", label: "30 дней" }
+];
+
+export function DashboardPage() {
+  const [metric, setMetric] = useState<DashboardMetric>("incidents_count");
+  const [period, setPeriod] = useState<DashboardPeriod>("24h");
+  const recentQuery = { page: 0, size: 8, sort: "createdAt" as const, direction: "desc" as const };
+
+  const summaryQuery = useQuery({ queryKey: queryKeys.dashboardSummary, queryFn: getDashboardSummary });
+  const timeseriesQuery = useQuery({
+    queryKey: queryKeys.dashboardTimeseries(metric, period),
+    queryFn: () => getDashboardTimeseries(metric, period)
+  });
+  const incidentsQuery = useQuery({ queryKey: queryKeys.incidents(recentQuery), queryFn: () => getIncidents(recentQuery) });
+
+  if (summaryQuery.isLoading || timeseriesQuery.isLoading || incidentsQuery.isLoading) {
     return <LoadingBlock />;
   }
-  if (summaryQuery.isError || incidentsQuery.isError) {
-    return <ErrorBlock detail={describeError(summaryQuery.error ?? incidentsQuery.error)} />;
+  if (summaryQuery.isError || timeseriesQuery.isError || incidentsQuery.isError) {
+    return <ErrorBlock detail={describeError(summaryQuery.error ?? timeseriesQuery.error ?? incidentsQuery.error)} />;
   }
 
   const summary = summaryQuery.data!;
   const incidents = incidentsQuery.data!.content;
-  const chartData = incidents
-    .slice()
-    .reverse()
-    .map((incident) => ({
-      time: new Date(incident.eventTimestamp).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }),
-      value: incident.currentWindowValue ?? 0,
-      critical: (incident.robustZScore ?? 0) >= 3.5
-    }));
+  const chartData = timeseriesQuery.data!.points.map((point) => ({
+    time: formatBucketLabel(point.bucketStart, period),
+    value: point.value
+  }));
 
   return (
     <div className="page-stack">
@@ -43,7 +62,21 @@ export function DashboardPage() {
         <div className="panel-header">
           <div>
             <h2>Динамика инцидентов безопасности</h2>
-            <p>Последние срабатывания потоковой аналитики Flink</p>
+            <p>Агрегация событий SOC по выбранной метрике и периоду</p>
+          </div>
+          <div className="control-row compact">
+            <label>
+              Метрика
+              <select value={metric} onChange={(event) => setMetric(event.target.value as DashboardMetric)}>
+                {metricOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+            </label>
+            <label>
+              Период
+              <select value={period} onChange={(event) => setPeriod(event.target.value as DashboardPeriod)}>
+                {periodOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+            </label>
           </div>
         </div>
         <div className="chart-box">
@@ -51,7 +84,7 @@ export function DashboardPage() {
             <BarChart data={chartData}>
               <CartesianGrid stroke="var(--color-border)" vertical={false} />
               <XAxis dataKey="time" stroke="var(--color-text-muted)" />
-              <YAxis stroke="var(--color-text-muted)" />
+              <YAxis stroke="var(--color-text-muted)" allowDecimals={false} />
               <Tooltip contentStyle={{ background: "var(--color-surface)", border: "1px solid var(--color-border)" }} />
               <Bar dataKey="value" fill="var(--color-accent)" radius={[6, 6, 0, 0]} />
             </BarChart>
@@ -70,6 +103,14 @@ export function DashboardPage() {
       </section>
     </div>
   );
+}
+
+function formatBucketLabel(value: string, period: DashboardPeriod) {
+  const date = new Date(value);
+  if (period === "7d" || period === "30d") {
+    return date.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
+  }
+  return date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
 }
 
 function KpiCard({ title, value, hint, icon, tone }: { title: string; value: number; hint: string; icon: JSX.Element; tone?: string }) {

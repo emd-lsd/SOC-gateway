@@ -139,9 +139,9 @@
 - [ ] **Прогнать frontend dev server вместе с реальными backend-сервисами:** проверить dashboard, список инцидентов, карточку, WS-уведомления, false-positive, confirm block, unblock.
 - [ ] **Добавить настоящую backend-auth:** `/api/auth/login`, `/api/auth/me`, `/api/auth/logout`, JWT/session, backend role checks для `ADMIN`/`OPERATOR`.
 - [ ] **Расширить runtime settings API до изменяемого режима:** изменение TTL, decision mode, LLM provider/model, thresholds, observability; часть параметров может требовать restart и должна быть явно помечена.
-- [ ] **Расширить фильтрацию backend:** `GET /api/incidents?status=&riskLevel=&tppId=&from=&to=`, сортировка и серверная пагинация для больших данных.
-- [ ] **Добавить UI-фильтры и сортировку:** фильтры инцидентов по статусу, TPP, risk level, периоду; выбор сортировки `createdAt/eventTimestamp/risk/status/tpp`; фильтры TPP по статусу блокировки и поиску client id.
-- [ ] **Расширить dashboard analytics:** backend endpoint для временных рядов и агрегатов с выбором периода `1h/24h/7d/30d`, bucket size, metric selector; UI-контролы выбора метрики и таймлайна на dashboard.
+- [x] **Расширить фильтрацию backend:** `GET /api/incidents?status=&riskLevel=&tppId=&from=&to=&search=&sort=&direction=`, сортировка и серверная пагинация для больших данных.
+- [x] **Добавить UI-фильтры и сортировку:** фильтры инцидентов по статусу, TPP, risk level, периоду; выбор сортировки `createdAt/eventTimestamp/riskLevel/status/tppId`.
+- [x] **Расширить dashboard analytics:** backend endpoint `/api/dashboard/timeseries` для временных рядов и агрегатов с выбором периода `1h/24h/7d/30d`, bucket size, metric selector; UI-контролы выбора метрики и таймлайна на dashboard.
 - [ ] **Расширить модель severity:** сейчас практический happy-path генерирует в основном `CRITICAL`; нужны сценарии и тестовые данные для `LOW/MEDIUM/HIGH`, `MANUAL_REVIEW`, нормальных/пороговых окон без блокировки.
 - [ ] **Расширить Flink-метрики:** кроме `Unique_Account_IDs_Count` добавить `Request_Rate`, `Failed_Auth_Count`, `Unique_Endpoint_Count` и другие метрики из dashboard wireframe; зафиксировать отдельные prompt strategies/контракты для новых типов атак.
 - [ ] **Сделать Reports полноценным:** период, группировка по TPP/risk/status, CSV export.
