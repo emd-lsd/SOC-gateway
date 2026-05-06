@@ -30,6 +30,14 @@ public class IncidentKafkaConsumer {
         String normalizedPayload = normalizePayload(payload);
         try {
             SecurityIncidentEvent event = objectMapper.readValue(normalizedPayload, SecurityIncidentEvent.class);
+            log.debug(
+                    "Kafka security incident received: incident_id={}, tpp_id={}, metric={}, robust_z_score={}, current_value={}",
+                    event.getIncidentId(),
+                    event.getTppId(),
+                    event.getTrippedMetric(),
+                    event.getCalculatedRobustZScore(),
+                    event.getCurrentWindowValue()
+            );
             processorFacade.process(event);
         } catch (Exception ex) {
             log.error("Failed to process security incident payload: {}", normalizedPayload, ex);

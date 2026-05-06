@@ -36,6 +36,7 @@ public class AnomalyDetectorConfig implements Serializable {
     private double threshold = 3.5;
     private double minAbsoluteIncrease = 10.0;
     private boolean successfulResponsesOnly = true;
+    private String logLevel = "info";
 
     public static AnomalyDetectorConfig fromArgs(String[] args) {
         Map<String, String> options = parseArgs(args);
@@ -59,6 +60,7 @@ public class AnomalyDetectorConfig implements Serializable {
         config.threshold = parseDouble(options.get("threshold"), config.threshold);
         config.minAbsoluteIncrease = parseDouble(options.get("min-absolute-increase"), config.minAbsoluteIncrease);
         config.successfulResponsesOnly = parseBoolean(options.get("successful-responses-only"), config.successfulResponsesOnly);
+        config.logLevel = options.getOrDefault("log-level", config.logLevel);
 
         config.validate();
         return config;
@@ -103,6 +105,9 @@ public class AnomalyDetectorConfig implements Serializable {
             config.minAbsoluteIncrease = doubleValue(detection, "min-absolute-increase", config.minAbsoluteIncrease);
             config.maxRecentEndpoints = intValue(detection, "max-recent-endpoints", config.maxRecentEndpoints);
             config.successfulResponsesOnly = booleanValue(detection, "successful-responses-only", config.successfulResponsesOnly);
+
+            JsonNode logging = root.path("logging");
+            config.logLevel = textValue(logging, "level", config.logLevel);
             return config;
         } catch (IOException e) {
             throw new IllegalArgumentException("Cannot load Flink anomaly detector configuration", e);
@@ -134,6 +139,7 @@ public class AnomalyDetectorConfig implements Serializable {
         threshold = parseDouble(System.getenv("FLINK_DETECTION_THRESHOLD"), threshold);
         minAbsoluteIncrease = parseDouble(System.getenv("FLINK_MIN_ABSOLUTE_INCREASE"), minAbsoluteIncrease);
         successfulResponsesOnly = parseBoolean(System.getenv("FLINK_SUCCESSFUL_RESPONSES_ONLY"), successfulResponsesOnly);
+        logLevel = readEnv("FLINK_LOG_LEVEL", logLevel);
     }
 
     private static Map<String, String> parseArgs(String[] args) {
@@ -233,6 +239,22 @@ public class AnomalyDetectorConfig implements Serializable {
         if (!"latest".equalsIgnoreCase(startingOffsets) && !"earliest".equalsIgnoreCase(startingOffsets)) {
             throw new IllegalArgumentException("starting-offsets must be 'latest' or 'earliest'");
         }
+        if (!isSupportedLogLevel(logLevel)) {
+            throw new IllegalArgumentException("log-level must be one of trace, debug, info, warn, error");
+        }
+    }
+
+    public void configureLogging() {
+        System.setProperty("org.slf4j.simpleLogger.defaultLogLevel", "warn");
+        System.setProperty("org.slf4j.simpleLogger.log.com.obsecuritygateway.flink", logLevel);
+    }
+
+    private static boolean isSupportedLogLevel(String value) {
+        return "trace".equalsIgnoreCase(value)
+                || "debug".equalsIgnoreCase(value)
+                || "info".equalsIgnoreCase(value)
+                || "warn".equalsIgnoreCase(value)
+                || "error".equalsIgnoreCase(value);
     }
 
     public String getBootstrapServers() {
@@ -301,5 +323,9 @@ public class AnomalyDetectorConfig implements Serializable {
 
     public boolean isSuccessfulResponsesOnly() {
         return successfulResponsesOnly;
+    }
+
+    public String getLogLevel() {
+        return logLevel;
     }
 }

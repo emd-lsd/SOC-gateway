@@ -9,10 +9,14 @@ import com.openai.models.chat.completions.ChatCompletionCreateParams;
 import com.obsecuritygateway.decision.config.SocDecisionProperties;
 import com.obsecuritygateway.decision.dto.AiVerdictResponse;
 import com.obsecuritygateway.decision.dto.IncidentPromptContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 @Component
 public class OpenAiCompatibleDecisionClient implements DecisionClientPort {
+
+    private static final Logger log = LoggerFactory.getLogger(OpenAiCompatibleDecisionClient.class);
 
     private final SocDecisionProperties properties;
     private final ObjectMapper objectMapper;
@@ -44,11 +48,25 @@ public class OpenAiCompatibleDecisionClient implements DecisionClientPort {
                 .maxCompletionTokens(properties.getLlm().getMaxCompletionTokens())
                 .build();
 
+        log.info(
+                "Calling OpenAI-compatible provider: incident_id={}, tpp_id={}, provider={}, model={}, base_url={}",
+                context.getIncidentId(),
+                context.getTppId(),
+                properties.getLlm().getProvider(),
+                properties.getLlm().getModel(),
+                properties.getLlm().getBaseUrl()
+        );
         ChatCompletion completion = client.chat().completions().create(params);
         String content = completion.choices().stream()
                 .findFirst()
                 .flatMap(choice -> choice.message().content())
                 .orElseThrow(() -> new IllegalStateException("LLM provider returned empty response"));
+        log.debug(
+                "OpenAI-compatible provider returned content: incident_id={}, tpp_id={}, content_chars={}",
+                context.getIncidentId(),
+                context.getTppId(),
+                content.length()
+        );
 
         try {
             return objectMapper.readValue(extractJson(content), AiVerdictResponse.class);

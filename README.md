@@ -93,6 +93,19 @@ java -jar flink-anomaly-detector\target\flink-anomaly-detector-0.0.1-SNAPSHOT.ja
 java -jar flink-anomaly-detector\target\flink-anomaly-detector-0.0.1-SNAPSHOT.jar --window-size=PT20S --window-slide=PT10S --min-history-windows=2 --history-capacity=10 --min-absolute-increase=5 --watermark-out-of-orderness=PT1S --starting-offsets=latest --group-id=flink-manual-test-1
 ```
 
+Уровень логирования Flink настраивается только для нашего пакета, сторонние Flink/Kafka логи по умолчанию остаются на `WARN`, чтобы не забивать консоль:
+
+```powershell
+java -jar flink-anomaly-detector\target\flink-anomaly-detector-0.0.1-SNAPSHOT.jar --log-level=info
+java -jar flink-anomaly-detector\target\flink-anomaly-detector-0.0.1-SNAPSHOT.jar --log-level=debug
+```
+
+То же самое можно задать через environment variable:
+
+```powershell
+$env:FLINK_LOG_LEVEL = "debug"
+```
+
 5. Собрать и запустить SOC Decision Engine в третьем терминале:
 
 ```powershell
@@ -101,6 +114,15 @@ java -jar soc-decision-engine\target\soc-decision-engine-0.0.1-SNAPSHOT.jar --so
 ```
 
 По умолчанию сервис слушает `8081`, читает Kafka topic `security-incidents`, накатывает Flyway-миграции в PostgreSQL и при CRITICAL пишет Redis key `block:tpp:{tpp_id}`.
+
+Логи SOC Decision Engine разделены по смыслу: `SOC_LOG_LEVEL` управляет нашими бизнес-логами, а root/Kafka/Hibernate по умолчанию приглушены. Для обычного ручного прогона достаточно `INFO`, для технической диагностики можно включить `DEBUG`:
+
+```powershell
+$env:SOC_LOG_LEVEL = "INFO"
+$env:SOC_ROOT_LOG_LEVEL = "WARN"
+
+java -jar soc-decision-engine\target\soc-decision-engine-0.0.1-SNAPSHOT.jar --soc.decision.mode=mock-llm
+```
 
 6. Запустить traffic generator в четвертом терминале:
 
@@ -492,6 +514,7 @@ java -jar flink-anomaly-detector\target\flink-anomaly-detector-0.0.1-SNAPSHOT.ja
 - `--successful-responses-only`: по умолчанию `true`, для BOLA считаются только `2xx`.
 - `--starting-offsets`: `latest` для обычного запуска, `earliest` для smoke с уникальным topic.
 - `--parallelism`: по умолчанию `1`, чтобы локальный event-time smoke не зависал на пустых source-subtasks.
+- `--log-level`: уровень логов нашего Flink-пакета, по умолчанию `info`; для технической диагностики можно поставить `debug`.
 
 Можно передать внешний YAML-конфиг:
 
@@ -517,6 +540,7 @@ java -jar flink-anomaly-detector\target\flink-anomaly-detector-0.0.1-SNAPSHOT.ja
 - `FLINK_DETECTION_THRESHOLD`
 - `FLINK_MIN_ABSOLUTE_INCREASE`
 - `FLINK_SUCCESSFUL_RESPONSES_ONLY`
+- `FLINK_LOG_LEVEL`
 
 ## Проверка без инфраструктуры
 
@@ -630,7 +654,40 @@ powershell.exe -ExecutionPolicy Bypass -File src\test\resources\smoke-full-conto
 - `smoke-full-contour.ps1` в режиме `mock-llm`.
 - ручной быстрый прогон с traffic generator и реальным OpenRouter: Redis-блокировки были получены для `client_A`, `client_B`, `client_C`, gateway начал возвращать `403`, PostgreSQL сохранил `incidents`, `ai_verdicts`, `automated_responses`.
 
-Текущий backlog по отладке: добавить более информативные `INFO`-логи во Flink и `soc-decision-engine`, чтобы при ручном прогоне было видно генерацию инцидента, вызов LLM/mock/rule-based клиента, сохранение вердикта и выполнение Redis-блокировки без отдельного просмотра Kafka/PostgreSQL.
+### Observability при ручном прогоне
+
+В Flink и `soc-decision-engine` добавлены смысловые `INFO`-логи и технические `DEBUG`-логи. В штатном режиме достаточно `INFO`: он показывает только важные события контура, без подробной пелены от Kafka/Flink/Hibernate.
+
+В логах Flink при успешной детекции должен появиться смысловой маркер:
+
+```text
+Security incident detected: incident_id=..., tpp_id=..., metric=Unique_Account_IDs_Count, current_value=..., baseline_median=..., baseline_mad=..., robust_z_score=..., threshold=..., window_start=..., window_end=...
+```
+
+В логах SOC Decision Engine ожидаемая цепочка выглядит так:
+
+```text
+Security incident accepted for decisioning: incident_id=..., tpp_id=..., status=RECEIVED, metric=...
+Decision evaluation started: incident_id=..., tpp_id=..., strategy=BolaPromptStrategy, provider=..., model=...
+Calling OpenAI-compatible provider: incident_id=..., tpp_id=..., provider=..., model=..., base_url=...
+Decision verdict saved: incident_id=..., tpp_id=..., risk_level=CRITICAL, confidence=..., attack_type=BOLA, recommended_action=IMMEDIATE_BLOCK
+Automatic block executed: incident_id=..., tpp_id=..., redis_key=block:tpp:..., ttl_seconds=..., expires_at=..., reason=...
+```
+
+Для `mock-llm` вместо provider-вызова будет лог `Mock LLM decision started`, для `rule-based` - `Rule-based decision evaluated`. В `DEBUG` дополнительно видны технические детали: cold-start оконного профиля Flink, нормальные baseline-окна, маршрутизация decision client и размер сформированного prompt/ответа без вывода API-ключей.
+
+Конфигурация уровней:
+
+```powershell
+# Flink: только наши логи, зависимости остаются WARN
+$env:FLINK_LOG_LEVEL = "info"   # или "debug"
+
+# SOC Decision Engine
+$env:SOC_LOG_LEVEL = "INFO"     # бизнес-логи нашего пакета
+$env:SOC_ROOT_LOG_LEVEL = "WARN"
+$env:SOC_KAFKA_LOG_LEVEL = "WARN"
+$env:SOC_HIBERNATE_LOG_LEVEL = "WARN"
+```
 
 LLM provider smoke: читает ключ из `.env-llm`, где сейчас поддержан формат `LLM_OPEN_ROUTER=sk-...`, и проверяет реальный вызов OpenRouter через `OpenAiCompatibleDecisionClient`.
 

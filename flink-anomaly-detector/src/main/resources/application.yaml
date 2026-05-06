@@ -28,3 +28,8 @@ flink-anomaly-detector:
     min-absolute-increase: 10.0
     max-recent-endpoints: 20
     successful-responses-only: true
+
+  logging:
+    # info shows only meaningful lifecycle/anomaly events from this module.
+    # debug adds profile-window decisions for local troubleshooting.
+    level: "info"

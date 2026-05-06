@@ -5,10 +5,14 @@ import com.obsecuritygateway.decision.dto.AiVerdictResponse;
 import com.obsecuritygateway.decision.dto.IncidentPromptContext;
 import com.obsecuritygateway.decision.enums.RecommendedAction;
 import com.obsecuritygateway.decision.enums.RiskLevel;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 @Component
 public class MockLlmDecisionClient implements DecisionClientPort {
+
+    private static final Logger log = LoggerFactory.getLogger(MockLlmDecisionClient.class);
 
     private final SocDecisionProperties properties;
     private final RuleBasedDecisionClient ruleBasedDecisionClient;
@@ -20,6 +24,7 @@ public class MockLlmDecisionClient implements DecisionClientPort {
 
     @Override
     public AiVerdictResponse analyze(IncidentPromptContext context, String prompt) {
+        log.info("Mock LLM decision started: incident_id={}, tpp_id={}", context.getIncidentId(), context.getTppId());
         sleepIfConfigured();
         AiVerdictResponse response = ruleBasedDecisionClient.analyze(context, prompt);
         if (response.getRiskLevel() == RiskLevel.CRITICAL) {

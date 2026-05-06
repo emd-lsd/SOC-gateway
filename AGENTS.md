@@ -60,6 +60,7 @@ Flink связан с gateway через Kafka topic `raw-api-logs`. SOC Decisio
 - Flyway-схема PostgreSQL для `roles`, `users`, `tpp_registry`, `tpp_historical_profiles`, `incidents`, `ai_verdicts`, `automated_responses`, `soc_audit_logs`.
 - Kafka consumer `security-incidents`, mock/rule-based/OpenAI-compatible decision clients, prompt Strategy, REST/WS API и Redis-блокировка.
 - OpenAI-compatible client реализован через официальный SDK `com.openai:openai-java`; режим по умолчанию остается `mock-llm`.
+- Смысловые observability-логи во Flink и `soc-decision-engine`: детекция инцидента, запуск decisioning, вызов mock/rule-based/LLM клиента, сохранение вердикта и выполнение Redis-блокировки.
 
 Текущий результат этапа 4: при получении CRITICAL-инцидента SOC Decision Engine сохраняет инцидент, формирует structured verdict в режиме `mock-llm`, создает `automated_responses`, пишет audit log и Redis key `block:tpp:{id}`. Полный end-to-end smoke `Gateway -> raw-api-logs -> Flink -> security-incidents -> SOC Decision Engine -> Redis -> Gateway 403` успешно проверен на поднятой инфраструктуре.
 
@@ -591,6 +592,10 @@ security.audit.kafka-topic-auto-create=false
 
 10. Конфигурация Flink-модуля зафиксирована в `flink-anomaly-detector/src/main/resources/application.yaml`. Порядок переопределения: `application.yaml -> environment variables -> CLI arguments`. Для внешнего файла используется `--config=path\to\application.yaml`. Для локального прототипа по умолчанию стоит `parallelism: 1`, чтобы event-time watermark не зависал на пустых source-subtasks и чтобы не раздувать нагрузку на слабом компьютере.
 
+11. Логирование Flink управляется параметром `flink-anomaly-detector.logging.level`, env `FLINK_LOG_LEVEL` или CLI `--log-level=debug`. Уровень применяется к пакету `com.obsecuritygateway.flink`; сторонние Flink/Kafka логи по умолчанию остаются на `WARN`.
+
+12. Логирование `soc-decision-engine` управляется переменными `SOC_LOG_LEVEL`, `SOC_ROOT_LOG_LEVEL`, `SOC_KAFKA_LOG_LEVEL`, `SOC_HIBERNATE_LOG_LEVEL`. По умолчанию бизнес-логи проекта идут на `INFO`, root/Kafka/Hibernate приглушены до `WARN`.
+
 ## 11. Известные ограничения
 
 - Gateway сейчас не делает реальную авторизацию TPP; `X-TPP-ID` является тестовым идентификатором.
@@ -602,7 +607,6 @@ security.audit.kafka-topic-auto-create=false
 - PostgreSQL задействован `soc-decision-engine`; gateway PostgreSQL напрямую не использует.
 - Ollama остается заглушкой и не расходует память.
 - Kafka topic читается smoke-скриптами с начала, поэтому в выводе могут быть старые сообщения.
-- Логи Flink и `soc-decision-engine` пока недостаточно информативны для ручной отладки: нужно добавить явные сообщения о найденных инцидентах, вызове LLM/mock/rule-based клиента, сохранении вердикта и Redis-блокировке.
 - `ripgrep` в текущем окружении недоступен; для поиска использовались PowerShell-команды.
 
 ## 12. Следующие этапы
@@ -610,7 +614,6 @@ security.audit.kafka-topic-auto-create=false
 Ближайшие задачи:
 - прогнать полный smoke `traffic-generator -> gateway -> raw-api-logs -> Flink -> security-incidents -> soc-decision-engine -> Redis -> gateway 403`;
 - для реального provider mode выбрать финальную бесплатную модель из `PROVIDERS.md` и зафиксировать ее в конфигурации/тексте ВКР;
-- улучшить observability/logging Flink и `soc-decision-engine` отдельной итерацией;
 - уточнить REST endpoints ручного approve/block вместе с фронтом и ролевой моделью;
 - перейти к SOC frontend.
 

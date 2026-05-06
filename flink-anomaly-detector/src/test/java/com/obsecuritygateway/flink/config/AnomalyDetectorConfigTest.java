@@ -9,6 +9,7 @@ import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class AnomalyDetectorConfigTest {
 
@@ -31,6 +32,7 @@ class AnomalyDetectorConfigTest {
         assertEquals(60, config.getHistoryCapacity());
         assertEquals(5, config.getMinHistoryWindows());
         assertEquals(3.5, config.getThreshold());
+        assertEquals("info", config.getLogLevel());
     }
 
     @Test
@@ -66,7 +68,8 @@ class AnomalyDetectorConfigTest {
                 "--parallelism=1",
                 "--bootstrap-servers=localhost:9094",
                 "--window-size=PT30S",
-                "--threshold=3.5"
+                "--threshold=3.5",
+                "--log-level=debug"
         });
 
         assertEquals("localhost:9094", config.getBootstrapServers());
@@ -82,7 +85,16 @@ class AnomalyDetectorConfigTest {
         assertEquals(3.5, config.getThreshold());
         assertEquals(7.0, config.getMinAbsoluteIncrease());
         assertEquals(5, config.getMaxRecentEndpoints());
+        assertEquals("debug", config.getLogLevel());
         assertFalse(config.isSuccessfulResponsesOnly());
+    }
+
+    @Test
+    void rejectsUnsupportedLogLevel() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> AnomalyDetectorConfig.fromArgs(new String[]{"--log-level=verbose"})
+        );
     }
 
     private Path writeConfig(String content) throws Exception {

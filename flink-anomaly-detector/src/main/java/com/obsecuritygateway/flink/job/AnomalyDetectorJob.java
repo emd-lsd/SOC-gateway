@@ -17,11 +17,26 @@ import org.apache.flink.streaming.api.datastream.DataStream;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 import org.apache.flink.streaming.api.windowing.assigners.SlidingEventTimeWindows;
 import org.apache.flink.streaming.api.windowing.time.Time;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class AnomalyDetectorJob {
 
     public static void main(String[] args) throws Exception {
         AnomalyDetectorConfig config = AnomalyDetectorConfig.fromArgs(args);
+        config.configureLogging();
+        Logger log = LoggerFactory.getLogger(AnomalyDetectorJob.class);
+        log.info(
+                "Starting Flink anomaly detector: inputTopic={}, outputTopic={}, groupId={}, windowSize={}, windowSlide={}, threshold={}, minHistoryWindows={}, logLevel={}",
+                config.getInputTopic(),
+                config.getOutputTopic(),
+                config.getGroupId(),
+                config.getWindowSize(),
+                config.getWindowSlide(),
+                config.getThreshold(),
+                config.getMinHistoryWindows(),
+                config.getLogLevel()
+        );
 
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
         env.setParallelism(config.getParallelism());

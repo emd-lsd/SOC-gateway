@@ -6,12 +6,16 @@ import com.obsecuritygateway.decision.dto.IncidentPromptContext;
 import com.obsecuritygateway.decision.enums.AttackType;
 import com.obsecuritygateway.decision.enums.RecommendedAction;
 import com.obsecuritygateway.decision.enums.RiskLevel;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 
 @Component
 public class RuleBasedDecisionClient implements DecisionClientPort {
+
+    private static final Logger log = LoggerFactory.getLogger(RuleBasedDecisionClient.class);
 
     private final SocDecisionProperties properties;
 
@@ -22,6 +26,16 @@ public class RuleBasedDecisionClient implements DecisionClientPort {
     @Override
     public AiVerdictResponse analyze(IncidentPromptContext context, String prompt) {
         boolean critical = isCriticalBola(context);
+        log.info(
+                "Rule-based decision evaluated: incident_id={}, tpp_id={}, attack_type={}, robust_z_score={}, current_value={}, baseline_median={}, critical={}",
+                context.getIncidentId(),
+                context.getTppId(),
+                context.getAttackType(),
+                context.getRobustZScore(),
+                context.getCurrentWindowValue(),
+                context.getBaselineMedian(),
+                critical
+        );
         AiVerdictResponse response = new AiVerdictResponse();
         response.setAttackType(context.getAttackType());
         response.setBlockTtlSeconds((int) properties.getDecision().getBlockTtl().toSeconds());

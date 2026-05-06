@@ -36,6 +36,13 @@ spring:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
+logging:
+  level:
+    root: ${SOC_ROOT_LOG_LEVEL:WARN}
+    com.obsecuritygateway.decision: ${SOC_LOG_LEVEL:INFO}
+    org.apache.kafka: ${SOC_KAFKA_LOG_LEVEL:WARN}
+    org.hibernate: ${SOC_HIBERNATE_LOG_LEVEL:WARN}
+
 soc:
   decision:
     mode: ${SOC_DECISION_MODE:mock-llm}

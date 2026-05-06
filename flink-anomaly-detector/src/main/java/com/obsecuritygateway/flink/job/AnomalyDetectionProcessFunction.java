@@ -11,11 +11,15 @@ import org.apache.flink.api.common.time.Time;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.streaming.api.functions.KeyedProcessFunction;
 import org.apache.flink.util.Collector;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
 import java.util.Optional;
 
 public class AnomalyDetectionProcessFunction extends KeyedProcessFunction<String, WindowMetricEvent, SecurityIncidentEvent> {
+
+    private static final Logger log = LoggerFactory.getLogger(AnomalyDetectionProcessFunction.class);
 
     private static final long serialVersionUID = 1L;
 
@@ -54,10 +58,35 @@ public class AnomalyDetectionProcessFunction extends KeyedProcessFunction<String
         TppProfileState profile = profileState.value();
         if (profile == null) {
             profile = new TppProfileState(metric.getTppId());
+            log.debug("Created cold-start profile for tpp_id={}", metric.getTppId());
         }
 
         Optional<SecurityIncidentEvent> incident = decisionEngine.evaluate(profile, metric);
         profileState.update(profile);
-        incident.ifPresent(out::collect);
+        incident.ifPresent(securityIncident -> {
+            log.info(
+                    "Security incident detected: incident_id={}, tpp_id={}, metric={}, current_value={}, baseline_median={}, baseline_mad={}, robust_z_score={}, threshold={}, window_start={}, window_end={}",
+                    securityIncident.getIncidentId(),
+                    securityIncident.getTppId(),
+                    securityIncident.getTrippedMetric(),
+                    securityIncident.getCurrentWindowValue(),
+                    securityIncident.getBaselineMedian(),
+                    securityIncident.getBaselineMad(),
+                    securityIncident.getCalculatedRobustZScore(),
+                    securityIncident.getThreshold(),
+                    securityIncident.getWindowStart(),
+                    securityIncident.getWindowEnd()
+            );
+            out.collect(securityIncident);
+        });
+        if (incident.isEmpty()) {
+            log.debug(
+                    "Window accepted as baseline/normal: tpp_id={}, metric={}, value={}, history_windows={}",
+                    metric.getTppId(),
+                    metric.getMetricName(),
+                    metric.getMetricValue(),
+                    profile.historySize()
+            );
+        }
     }
 }

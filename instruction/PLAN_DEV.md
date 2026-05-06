@@ -111,7 +111,7 @@
 - [x] **Подготовить smoke-скрипт** **src/test/resources/smoke-soc-decision-engine.ps1**.
 - [x] **Подтвердить полный контур:** **traffic-generator/gateway traffic -> gateway -> raw-api-logs -> Flink -> security-incidents -> soc-decision-engine -> Redis -> gateway 403**. Проверено скриптом **src/test/resources/smoke-full-contour.ps1** на контролируемых HTTP-запросах через gateway.
 - [x] **Проверить реальный OpenAI-compatible provider:** добавлен opt-in тест **OpenAiCompatibleDecisionClientProviderIT** и smoke **src/test/resources/smoke-llm-provider.ps1**; OpenRouter проверен через `.env-llm` без вывода API-ключа в консоль.
-- [ ] **Улучшить observability/logging:** добавить информативные `INFO`-логи во Flink при генерации инцидента и в `soc-decision-engine` при получении инцидента, вызове LLM/mock/rule-based клиента, сохранении вердикта и выполнении Redis-блокировки.
+- [x] **Улучшить observability/logging:** добавлены информативные `INFO`-логи во Flink при генерации инцидента и в `soc-decision-engine` при получении инцидента, вызове LLM/mock/rule-based клиента, сохранении вердикта и выполнении Redis-блокировки. Для технической диагностики добавлены `DEBUG`-логи и конфигурируемые уровни `FLINK_LOG_LEVEL`, `SOC_LOG_LEVEL`, `SOC_ROOT_LOG_LEVEL`, `SOC_KAFKA_LOG_LEVEL`, `SOC_HIBERNATE_LOG_LEVEL`.
 
 #### Этап 5: Визуализация (SOC Dashboard)
 

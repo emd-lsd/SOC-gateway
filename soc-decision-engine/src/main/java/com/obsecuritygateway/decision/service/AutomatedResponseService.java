@@ -13,6 +13,8 @@ import com.obsecuritygateway.decision.enums.ResponseStatus;
 import com.obsecuritygateway.decision.enums.RiskLevel;
 import com.obsecuritygateway.decision.enums.TppStatus;
 import com.obsecuritygateway.decision.repository.AutomatedResponseRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +27,8 @@ import java.util.UUID;
 
 @Service
 public class AutomatedResponseService {
+
+    private static final Logger log = LoggerFactory.getLogger(AutomatedResponseService.class);
 
     private final AutomatedResponseRepository repository;
     private final SocDecisionProperties properties;
@@ -51,10 +55,26 @@ public class AutomatedResponseService {
     public Optional<AutomatedResponseEntity> createForVerdict(IncidentEntity incident, AiVerdictEntity verdict) {
         Optional<AutomatedResponseEntity> existing = repository.findByIncidentId(incident.getId());
         if (existing.isPresent()) {
+            log.debug(
+                    "Automated response already exists: incident_id={}, tpp_id={}, response_id={}, status={}",
+                    incident.getIncidentId(),
+                    incident.getTpp().getClientId(),
+                    existing.get().getId(),
+                    existing.get().getStatus()
+            );
             return existing;
         }
         if (!shouldBlock(verdict)) {
             incidentService.updateStatus(incident, IncidentStatus.VERDICT_READY);
+            log.info(
+                    "No automatic block executed: incident_id={}, tpp_id={}, risk_level={}, confidence={}, recommended_action={}, min_confidence={}",
+                    incident.getIncidentId(),
+                    incident.getTpp().getClientId(),
+                    verdict.getRiskLevel(),
+                    verdict.getConfidenceScore(),
+                    verdict.getRecommendedAction(),
+                    properties.getDecision().getBlockMinConfidence()
+            );
             return Optional.empty();
         }
 
@@ -74,6 +94,14 @@ public class AutomatedResponseService {
         if (properties.getDecision().isRequireHumanApprovalForBlock()) {
             response.setStatus(ResponseStatus.PROPOSED);
             incidentService.updateStatus(incident, IncidentStatus.RESPONSE_PROPOSED);
+            log.info(
+                    "Automatic block proposed for human approval: incident_id={}, tpp_id={}, response_id={}, ttl_seconds={}, reason={}",
+                    incident.getIncidentId(),
+                    incident.getTpp().getClientId(),
+                    response.getId(),
+                    ttl.toSeconds(),
+                    response.getReason()
+            );
             auditService.logSystemAction(incident, incident.getTpp(), AuditAction.AUTO_BLOCK_PROPOSED, "Automatic block proposed", Map.of("response_id", response.getId().toString()));
         } else {
             String redisKey = redisBlockService.block(incident.getTpp().getClientId(), incident.getIncidentId(), response.getId().toString(), response.getReason(), ttl);
@@ -83,6 +111,15 @@ public class AutomatedResponseService {
             response.setExpiresAt(now.plus(ttl));
             tppRegistryService.updateStatus(incident.getTpp(), TppStatus.BLOCKED);
             incidentService.updateStatus(incident, IncidentStatus.BLOCKED);
+            log.info(
+                    "Automatic block executed: incident_id={}, tpp_id={}, redis_key={}, ttl_seconds={}, expires_at={}, reason={}",
+                    incident.getIncidentId(),
+                    incident.getTpp().getClientId(),
+                    redisKey,
+                    ttl.toSeconds(),
+                    response.getExpiresAt(),
+                    response.getReason()
+            );
             auditService.logSystemAction(incident, incident.getTpp(), AuditAction.AUTO_BLOCK_CREATED, "Automatic block executed", Map.of(
                     "response_id", response.getId().toString(),
                     "redis_key", redisKey,
