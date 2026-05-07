@@ -2,8 +2,34 @@
 
 Архитектурная памятка по текущему состоянию проекта для следующих итераций разработки.
 
+## 0. Актуальный срез на 2026-05-07
+
+Проект сейчас представляет рабочий прототип контура:
+
+```text
+traffic-generator -> Security Gateway -> Kafka raw-api-logs -> Flink anomaly detector
+Flink -> Kafka security-incidents -> SOC Decision Engine -> PostgreSQL
+SOC Decision Engine -> Redis block:tpp:{client_id} -> Security Gateway 403
+SOC Frontend -> REST/STOMP -> SOC Decision Engine
+```
+
+Ключевое состояние реализации:
+- Gateway собирает API-события, проверяет Redis-блокировки по `X-TPP-ID` и пишет `raw-api-logs`.
+- Flink считает BOLA MVP по метрике `Unique_Account_IDs_Count`, robust z-score и публикует `security-incidents`.
+- SOC Decision Engine сохраняет инциденты/вердикты/реакции/audit в PostgreSQL, вызывает mock/rule-based/OpenAI-compatible LLM decision client и пишет Redis-блокировки.
+- SOC Frontend реализован на Vite + React + TypeScript: login, dashboard, incidents, incident details, TPP clients, reports, settings/admin.
+- Backend-auth реализован через Spring Security + stateless JWT: `POST /api/auth/login`, `GET /api/auth/me`, `GET/POST /api/admin/users`.
+- Dev-пользователи создаются bootstrap-сервисом при старте `soc-decision-engine`: `admin/admin123`, `operator/operator123`; настройки через `SOC_AUTH_*`.
+- Frontend хранит Bearer token в `localStorage` и прокидывает `Authorization` во все REST-запросы.
+- Admin cabinet показывает пользователей SOC и позволяет создавать `OPERATOR`/`ADMIN`.
+- `GET /api/incidents` поддерживает серверные фильтры/сортировку, а dashboard использует `GET /api/dashboard/timeseries`.
+- WebSocket handshake `/ws/**` пока public, чтобы не ломать STOMP-уведомления в локальном прототипе.
+
+Важная эксплуатационная деталь: после изменений auth нужно обязательно пересобрать и перезапустить `soc-decision-engine`. Если при логине виден лог `No static resource api/auth/login`, значит на `8081` запущен старый jar/процесс без `AuthController`.
+
 ## Оглавление
 
+- [0. Актуальный срез на 2026-05-07](#0-актуальный-срез-на-2026-05-07)
 - [1. Назначение проекта](#1-назначение-проекта)
 - [2. Текущее состояние](#2-текущее-состояние)
 - [3. Структура репозитория](#3-структура-репозитория)
@@ -121,18 +147,17 @@ soc-decision-engine/
   src/main/resources/
     application.yaml
     db/migration/V1__init_soc_decision_engine.sql
-  src/main/java/com/obsecuritygateway/socdecision/
+    db/migration/V2__auth_operator_role.sql
+  src/main/java/com/obsecuritygateway/decision/
     config/
     controller/
     dto/
     entity/
     kafka/
-    llm/
     notification/
-    prompt/
     repository/
     service/
-  src/test/java/com/obsecuritygateway/socdecision/
+  src/test/java/com/obsecuritygateway/decision/
 traffic-generator/
   requirements.txt
   traffic_generator.py
@@ -399,6 +424,8 @@ Flyway-миграция `soc-decision-engine/src/main/resources/db/migration/V1_
 - `automated_responses`;
 - `soc_audit_logs`.
 
+Миграция `V2__auth_operator_role.sql` добавляет роль `OPERATOR` для frontend/backend role model. Первые пользователи не зашиваются SQL-миграцией: их создает `AuthBootstrapService` при старте приложения, если `SOC_AUTH_BOOTSTRAP_ENABLED=true`.
+
 Gateway PostgreSQL напрямую не использует.
 
 ### Ollama
@@ -634,28 +661,33 @@ security.audit.kafka-topic-auto-create=false
 
 - Gateway сейчас не делает реальную авторизацию TPP; `X-TPP-ID` является тестовым идентификатором.
 - Mock backend всегда возвращает успешный ответ и не моделирует реальную банковскую бизнес-логику.
-- BOLA-детекция реализована в Flink-модуле и проверена smoke-прогоном через Kafka.
-- Topic `security-incidents` уже читается `soc-decision-engine`, но полный end-to-end smoke этапа 4 еще нужно прогнать после подъема Kafka/Redis/Gateway/Flink.
+- BOLA-детекция реализована во Flink-модуле по одной активной метрике `Unique_Account_IDs_Count`. Метрики `Request_Rate`, `Failed_Auth_Count`, `Unique_Endpoint_Count` пока backlog.
+- Полный контур `Gateway -> raw-api-logs -> Flink -> security-incidents -> SOC Decision Engine -> Redis -> Gateway 403` уже проверялся вручную/smoke, но после auth-доработок frontend login требует пересборки и перезапуска актуального `soc-decision-engine` jar.
 - Внешний LLM provider через OpenRouter подключен и проверен, но рабочий режим по умолчанию `mock-llm`, чтобы локальный контур не зависел от сети и API-ключа.
 - BFLA prompt strategy заложена как расширение, но Flink сейчас публикует только BOLA-метрику `Unique_Account_IDs_Count`.
 - PostgreSQL задействован `soc-decision-engine`; gateway PostgreSQL напрямую не использует.
 - Ollama остается заглушкой и не расходует память.
 - Kafka topic читается smoke-скриптами с начала, поэтому в выводе могут быть старые сообщения.
+- SOC frontend auth уже backend-based через Spring Security + JWT, но WebSocket handshake `/ws/**` пока public; STOMP-auth остается отдельной доработкой.
+- Admin cabinet умеет смотреть и создавать пользователей, но пока нет смены пароля, отключения/удаления пользователей и аудита admin user-management действий.
+- Runtime settings API пока read-only: `GET /api/settings/runtime`; изменение TTL, decision mode, thresholds и provider/model из UI еще не реализовано.
+- Default dev-учетки `admin/admin123` и `operator/operator123` предназначены только для локального прототипа и должны переопределяться через `SOC_AUTH_*` вне локального smoke.
+- Если при frontend login в backend-логах видно `No static resource api/auth/login`, значит на `8081` запущен старый jar/процесс без `AuthController`.
 - Frontend production build проверен командой `npm.cmd run build`. Если PowerShell блокирует `npm.ps1`, использовать `npm.cmd`.
 - `ripgrep` в текущем окружении недоступен; для поиска использовались PowerShell-команды.
 
 ## 12. Следующие этапы
 
 Ближайшие задачи:
-- прогнать полный smoke `traffic-generator -> gateway -> raw-api-logs -> Flink -> security-incidents -> soc-decision-engine -> Redis -> gateway 403`;
-- для реального provider mode выбрать финальную бесплатную модель из `PROVIDERS.md` и зафиксировать ее в конфигурации/тексте ВКР;
-- прогнать `soc-frontend` dev server вместе с реальными backend-сервисами и проверить UI-сценарии руками;
-- добавить изменяемый runtime settings API для admin cabinet; read-only endpoint уже есть;
-- усилить auth: logout endpoint при необходимости, смена пароля, отключение пользователей, аудит admin user-management действий, STOMP-auth;
+- пересобрать и прогнать актуальный `soc-decision-engine` вместе с `soc-frontend`, проверить login `admin/admin123` и `operator/operator123`, admin users UI и существующие SOC-сценарии;
+- прогнать полный ручной контур после auth-доработок: `traffic-generator -> gateway -> raw-api-logs -> Flink -> security-incidents -> soc-decision-engine -> Redis -> gateway 403 -> frontend notification`;
+- усилить auth: auto-logout/redirect при `401/403`, смена пароля, отключение/удаление пользователей, аудит admin user-management действий, STOMP-auth;
+- добавить mutable runtime settings API для admin cabinet: TTL, decision mode, LLM provider/model, thresholds, observability; явно разделить hot settings и настройки, требующие restart;
 - добавить фильтры TPP по актуальной Redis-блокировке и поиску client id;
-- расширить dashboard analytics после появления новых Flink/raw metrics;
-- расширить severity/modeling: сценарии `LOW/MEDIUM/HIGH/CRITICAL`, `MANUAL_REVIEW`, некритические аномалии без блокировки;
 - расширить Flink-метрики: `Request_Rate`, `Failed_Auth_Count`, `Unique_Endpoint_Count` помимо `Unique_Account_IDs_Count`;
-- развить Reports и frontend tests.
+- расширить dashboard analytics под новые Flink/raw metrics;
+- расширить severity/modeling: сценарии `LOW/MEDIUM/HIGH/CRITICAL`, `MANUAL_REVIEW`, некритические аномалии без блокировки;
+- для реального provider mode выбрать финальную бесплатную модель из `PROVIDERS.md` и зафиксировать ее в конфигурации/тексте ВКР;
+- развить Reports, CSV export и frontend unit/component/Playwright tests.
 
 Этап 4 реализовывался по `ANALYTICS_STAGE_4.md`: там зафиксированы границы `soc-decision-engine`, схема PostgreSQL, контракты structured verdict, LLM/API варианты, rule-based fallback и smoke-критерии полного контура. Аналитика этапа 4 сверена с PDF-разделами 2.3.3, 2.3.4, 2.4.4 и 2.5: в модель данных возвращены `roles`, `users`, `tpp_historical_profiles`, `automated_responses`; также подтвержден паттерн Strategy для `BolaPromptStrategy`/`BflaPromptStrategy` и добавлен режим `mock-llm` для работы без внешнего API-ключа.
