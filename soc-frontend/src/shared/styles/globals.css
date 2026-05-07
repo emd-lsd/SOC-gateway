@@ -410,6 +410,10 @@ tr:hover td {
   align-items: start;
 }
 
+.admin-users-layout {
+  grid-template-columns: minmax(520px, 1fr) minmax(300px, 0.45fr);
+}
+
 .details-header {
   gap: 12px;
 }

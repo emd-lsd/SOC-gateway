@@ -1,12 +1,15 @@
 import { FormEvent, useState } from "react";
 import { Shield } from "lucide-react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { useAuth, type UserRole } from "../../app/providers/AuthProvider";
+import { useAuth } from "../../app/providers/AuthProvider";
+import { describeError } from "../../shared/api/errors";
 
 export function LoginPage() {
   const { user, login } = useAuth();
-  const [username, setUsername] = useState("soc_operator");
-  const [role, setRole] = useState<UserRole>("OPERATOR");
+  const [username, setUsername] = useState("operator");
+  const [password, setPassword] = useState("operator123");
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -16,10 +19,18 @@ export function LoginPage() {
 
   const from = (location.state as { from?: string } | null)?.from ?? "/dashboard";
 
-  const onSubmit = (event: FormEvent) => {
+  const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    login(username.trim() || "soc_operator", role);
-    navigate(from, { replace: true });
+    setError(null);
+    setSubmitting(true);
+    try {
+      await login(username.trim(), password);
+      navigate(from, { replace: true });
+    } catch (exception) {
+      setError(describeError(exception));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -29,22 +40,22 @@ export function LoginPage() {
           <Shield size={32} />
           <div>
             <h1>SOC Dashboard</h1>
-            <p>Вход в центр реагирования Open Banking API</p>
+            <p>Вход в центр мониторинга и реагирования Open Banking API</p>
           </div>
         </div>
         <label>
           Имя пользователя
-          <input value={username} onChange={(event) => setUsername(event.target.value)} />
+          <input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" />
         </label>
         <label>
-          Роль
-          <select value={role} onChange={(event) => setRole(event.target.value as UserRole)}>
-            <option value="OPERATOR">Оператор SOC</option>
-            <option value="ADMIN">Администратор</option>
-          </select>
+          Пароль
+          <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" />
         </label>
-        <button className="button button-primary" type="submit">Войти</button>
-        <p className="login-note">На текущем этапе используется mock-auth. Страница подготовлена под будущую backend-аутентификацию.</p>
+        {error && <div className="state-block error">{error}</div>}
+        <button className="button button-primary" type="submit" disabled={submitting}>
+          {submitting ? "Вход..." : "Войти"}
+        </button>
+        <p className="login-note">Локальные dev-учетки по умолчанию: admin/admin123 и operator/operator123. Их можно переопределить через переменные SOC_AUTH_*.</p>
       </form>
     </div>
   );

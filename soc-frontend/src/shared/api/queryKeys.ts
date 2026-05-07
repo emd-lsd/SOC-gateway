@@ -5,5 +5,6 @@ export const queryKeys = {
   incident: (incidentId: string) => ["incident", incidentId] as const,
   tppClients: (page: number, size: number) => ["tpp", page, size] as const,
   tppStatus: (tppId: string) => ["tpp", tppId, "status"] as const,
-  runtimeSettings: ["settings", "runtime"] as const
+  runtimeSettings: ["settings", "runtime"] as const,
+  users: ["admin", "users"] as const
 };

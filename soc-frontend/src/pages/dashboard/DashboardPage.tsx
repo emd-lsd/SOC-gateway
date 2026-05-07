@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Activity, AlertTriangle, ShieldCheck, Users } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { getDashboardSummary, getDashboardTimeseries, getIncidents } from "../../entities/incident/api";
 import type { DashboardMetric, DashboardPeriod } from "../../entities/incident/model";
@@ -31,7 +31,8 @@ export function DashboardPage() {
   const summaryQuery = useQuery({ queryKey: queryKeys.dashboardSummary, queryFn: getDashboardSummary });
   const timeseriesQuery = useQuery({
     queryKey: queryKeys.dashboardTimeseries(metric, period),
-    queryFn: () => getDashboardTimeseries(metric, period)
+    queryFn: () => getDashboardTimeseries(metric, period),
+    placeholderData: keepPreviousData
   });
   const incidentsQuery = useQuery({ queryKey: queryKeys.incidents(recentQuery), queryFn: () => getIncidents(recentQuery) });
 

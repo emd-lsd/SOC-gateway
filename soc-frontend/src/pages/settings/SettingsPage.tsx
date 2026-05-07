@@ -1,6 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
-import { Settings } from "lucide-react";
+import { FormEvent, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Settings, UserPlus } from "lucide-react";
 import { getRuntimeSettings } from "../../entities/settings/api";
+import { createUser, getUsers } from "../../entities/auth/api";
+import type { UserRole } from "../../entities/auth/model";
 import { useAuth } from "../../app/providers/AuthProvider";
 import { describeError } from "../../shared/api/errors";
 import { queryKeys } from "../../shared/api/queryKeys";
@@ -8,13 +11,26 @@ import { ErrorBlock, LoadingBlock } from "../../shared/ui/StateBlocks";
 
 export function SettingsPage() {
   const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const [newUsername, setNewUsername] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newRole, setNewRole] = useState<UserRole>("OPERATOR");
   const settingsQuery = useQuery({ queryKey: queryKeys.runtimeSettings, queryFn: getRuntimeSettings });
+  const usersQuery = useQuery({ queryKey: queryKeys.users, queryFn: getUsers });
+  const createUserMutation = useMutation({
+    mutationFn: () => createUser({ username: newUsername, password: newPassword, role: newRole }),
+    onSuccess: async () => {
+      setNewUsername("");
+      setNewPassword("");
+      await queryClient.invalidateQueries({ queryKey: queryKeys.users });
+    }
+  });
 
-  if (settingsQuery.isLoading) {
+  if (settingsQuery.isLoading || usersQuery.isLoading) {
     return <LoadingBlock />;
   }
-  if (settingsQuery.isError) {
-    return <ErrorBlock detail={describeError(settingsQuery.error)} />;
+  if (settingsQuery.isError || usersQuery.isError) {
+    return <ErrorBlock detail={describeError(settingsQuery.error ?? usersQuery.error)} />;
   }
 
   const settings = settingsQuery.data!.items;
@@ -29,7 +45,7 @@ export function SettingsPage() {
         <div className="panel-header">
           <div>
             <h2><Settings size={18} /> Администрирование</h2>
-            <p>Текущие runtime-параметры SOC Decision Engine. На этом этапе значения отображаются read-only, изменение будет добавлено отдельным backend API.</p>
+            <p>Runtime-параметры SOC Decision Engine и управление пользователями системы.</p>
           </div>
         </div>
 
@@ -42,8 +58,60 @@ export function SettingsPage() {
           <div className="metric-card">
             <span>Права доступа</span>
             <strong>{user?.role}</strong>
-            <p>Mock-auth до подключения backend-аутентификации</p>
+            <p>Роль подтверждена backend-аутентификацией</p>
           </div>
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-header">
+          <div>
+            <h2><UserPlus size={18} /> Пользователи SOC</h2>
+            <p>Администратор может создавать новых операторов и администраторов для входа во фронт.</p>
+          </div>
+        </div>
+        <div className="split-layout admin-users-layout">
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Пользователь</th>
+                  <th>Роль</th>
+                  <th>Создан</th>
+                </tr>
+              </thead>
+              <tbody>
+                {usersQuery.data!.map((item) => (
+                  <tr key={item.id}>
+                    <td className="mono accent">{item.username}</td>
+                    <td><span className={`badge ${item.role.toLowerCase()}`}>{item.role}</span></td>
+                    <td>{new Date(item.createdAt).toLocaleString("ru-RU")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <form className="action-stack" onSubmit={onCreateUser}>
+            <label>
+              Имя пользователя
+              <input value={newUsername} onChange={(event) => setNewUsername(event.target.value)} minLength={3} required />
+            </label>
+            <label>
+              Пароль
+              <input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} minLength={6} required />
+            </label>
+            <label>
+              Роль
+              <select value={newRole} onChange={(event) => setNewRole(event.target.value as UserRole)}>
+                <option value="OPERATOR">Оператор</option>
+                <option value="ADMIN">Администратор</option>
+              </select>
+            </label>
+            {createUserMutation.isError && <div className="state-block error">{describeError(createUserMutation.error)}</div>}
+            <button className="button button-primary" type="submit" disabled={createUserMutation.isPending}>
+              {createUserMutation.isPending ? "Создание..." : "Создать пользователя"}
+            </button>
+          </form>
         </div>
       </section>
 
@@ -83,4 +151,9 @@ export function SettingsPage() {
       ))}
     </div>
   );
+
+  function onCreateUser(event: FormEvent) {
+    event.preventDefault();
+    createUserMutation.mutate();
+  }
 }

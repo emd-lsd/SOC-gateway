@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { getIncidents } from "../../entities/incident/api";
 import type { IncidentQuery, IncidentStatus, RiskLevel } from "../../entities/incident/model";
@@ -48,9 +48,13 @@ export function IncidentsPage() {
     direction
   }), [direction, from, riskLevel, search, sort, status, to, tppId]);
 
-  const incidentsQuery = useQuery({ queryKey: queryKeys.incidents(query), queryFn: () => getIncidents(query) });
+  const incidentsQuery = useQuery({
+    queryKey: queryKeys.incidents(query),
+    queryFn: () => getIncidents(query),
+    placeholderData: keepPreviousData
+  });
 
-  if (incidentsQuery.isLoading) {
+  if (incidentsQuery.isLoading && !incidentsQuery.data) {
     return <LoadingBlock />;
   }
   if (incidentsQuery.isError) {

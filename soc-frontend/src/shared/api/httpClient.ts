@@ -1,4 +1,5 @@
 import { env } from "../config/env";
+import { getAuthToken } from "../../entities/auth/session";
 
 type RequestOptions = RequestInit & {
   query?: Record<string, string | number | boolean | undefined | null>;
@@ -21,10 +22,7 @@ export async function requestJson<T>(path: string, options: RequestOptions = {})
   }
   const response = await fetch(url, {
     ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers
-    }
+    headers: buildHeaders(options.headers)
   });
 
   const text = await response.text();
@@ -39,6 +37,16 @@ export async function requestJson<T>(path: string, options: RequestOptions = {})
     console.info("[SOC UI] API response", options.method ?? "GET", url, response.status);
   }
   return body as T;
+}
+
+function buildHeaders(headers?: HeadersInit) {
+  const result = new Headers(headers);
+  result.set("Content-Type", "application/json");
+  const token = getAuthToken();
+  if (token) {
+    result.set("Authorization", `Bearer ${token}`);
+  }
+  return result;
 }
 
 function buildUrl(path: string, query?: RequestOptions["query"]) {

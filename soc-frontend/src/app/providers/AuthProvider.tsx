@@ -1,39 +1,49 @@
-import { createContext, ReactNode, useContext, useMemo, useState } from "react";
-
-export type UserRole = "ADMIN" | "OPERATOR";
-
-export type CurrentUser = {
-  username: string;
-  role: UserRole;
-};
+import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import { getCurrentUser, loginRequest } from "../../entities/auth/api";
+import { clearAuthToken, getAuthToken, setAuthToken } from "../../entities/auth/session";
+import type { CurrentUser, UserRole } from "../../entities/auth/model";
 
 type AuthContextValue = {
   user: CurrentUser | null;
-  login: (username: string, role: UserRole) => void;
+  initializing: boolean;
+  login: (username: string, password: string) => Promise<void>;
   logout: () => void;
 };
 
-const STORAGE_KEY = "soc-current-user";
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+export type { CurrentUser, UserRole };
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<CurrentUser | null>(() => {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as CurrentUser) : null;
-  });
+  const [user, setUser] = useState<CurrentUser | null>(null);
+  const [initializing, setInitializing] = useState(Boolean(getAuthToken()));
+
+  useEffect(() => {
+    if (!getAuthToken()) {
+      return;
+    }
+    getCurrentUser()
+      .then(setUser)
+      .catch(() => {
+        clearAuthToken();
+        setUser(null);
+      })
+      .finally(() => setInitializing(false));
+  }, []);
 
   const value = useMemo<AuthContextValue>(() => ({
     user,
-    login: (username, role) => {
-      const nextUser = { username, role };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextUser));
-      setUser(nextUser);
+    initializing,
+    login: async (username, password) => {
+      const response = await loginRequest(username, password);
+      setAuthToken(response.token);
+      setUser(response.user);
     },
     logout: () => {
-      localStorage.removeItem(STORAGE_KEY);
+      clearAuthToken();
       setUser(null);
     }
-  }), [user]);
+  }), [initializing, user]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -735,6 +735,30 @@ WebSocket подключается напрямую:
 ws://localhost:8081/ws/incidents
 ```
 
+Аутентификация фронта идет через `soc-decision-engine`:
+- `POST /api/auth/login` возвращает Bearer JWT;
+- `GET /api/auth/me` проверяет текущего пользователя;
+- frontend хранит токен в `localStorage` и добавляет `Authorization: Bearer ...` ко всем REST-запросам;
+- `/api/admin/**` доступен только роли `ADMIN`.
+
+Локальные dev-учетки создаются автоматически при первом запуске `soc-decision-engine`, если включен `SOC_AUTH_BOOTSTRAP_ENABLED=true`:
+
+```text
+admin / admin123
+operator / operator123
+Dmitry / operator
+```
+
+Переопределение:
+
+```powershell
+$env:SOC_AUTH_ADMIN_USERNAME = "admin"
+$env:SOC_AUTH_ADMIN_PASSWORD = "strong-admin-password"
+$env:SOC_AUTH_OPERATOR_USERNAME = "operator"
+$env:SOC_AUTH_OPERATOR_PASSWORD = "strong-operator-password"
+$env:SOC_AUTH_JWT_SECRET = "change-me-to-a-long-random-local-secret"
+```
+
 Если нужно переопределить адреса:
 
 ```powershell
@@ -809,6 +833,8 @@ java -jar flink-anomaly-detector\target\flink-anomaly-detector-0.0.1-SNAPSHOT.ja
 java -jar soc-decision-engine\target\soc-decision-engine-0.0.1-SNAPSHOT.jar --soc.decision.mode=mock-llm --spring.kafka.consumer.group-id=soc-frontend-manual-1
 ```
 
+Важно: после auth-доработок `soc-decision-engine` нужно именно пересобрать и перезапустить. Если при входе фронта в логах backend появляется `No static resource api/auth/login`, значит на `8081` все еще работает старый jar/старый процесс без `AuthController`. Остановить его `Ctrl+C`, заново выполнить `package -DskipTests` и запустить jar из `soc-decision-engine\target`.
+
 Если нужно проверить операторское подтверждение блокировки, включить human approval:
 
 ```powershell
@@ -842,6 +868,10 @@ python traffic_generator.py --gateway-url http://localhost:8080 --attack-min-int
 ### Backend API для фронта
 
 Добавлено/используется:
+- `POST /api/auth/login`;
+- `GET /api/auth/me`;
+- `GET /api/admin/users`;
+- `POST /api/admin/users`;
 - `GET /api/dashboard/summary`;
 - `GET /api/dashboard/timeseries?metric=incidents_count&period=24h`;
 - `GET /api/incidents`;
@@ -858,6 +888,8 @@ python traffic_generator.py --gateway-url http://localhost:8080 --attack-min-int
 Для диагностики UI-запросов `soc-decision-engine` логирует каждый `/api/**` запрос на `INFO`: метод, путь, HTTP-статус и время выполнения. Необработанные ошибки возвращаются как JSON с `status`, `error`, `message`, `path`, `timestamp` и пишутся в логи со stacktrace. На фронте в dev-режиме REST-запросы дополнительно видны в browser console с префиксом `[SOC UI]`.
 
 Актуальные UX/данные фронта:
+- login больше не mock-auth: вход идет по backend JWT, role guard использует роль из `/api/auth/me`;
+- admin cabinet показывает пользователей SOC и позволяет администратору создавать новых `OPERATOR`/`ADMIN`;
 - уведомление о новом инциденте скрывается автоматически примерно через 7 секунд или по клику;
 - списки инцидентов и данные dashboard запрашиваются от новых к старым (`createdAt DESC`);
 - список инцидентов поддерживает серверные фильтры по статусу, уровню риска, TPP, периоду, поиску и выбор сортировки;
@@ -873,8 +905,8 @@ python traffic_generator.py --gateway-url http://localhost:8080 --attack-min-int
 
 Что осталось добить:
 - прогнать frontend dev server вместе с реальными backend-сервисами и проверить UI-сценарии руками;
-- добавить настоящую backend-auth и заменить mock-login;
-- добавить backend role checks для `ADMIN`/`OPERATOR`;
+- усилить auth UX: авто-logout при 401/403, смена пароля, удаление/отключение пользователей;
+- добавить аудит admin user-management действий;
 - расширить фильтры TPP по статусу блокировки и поиску client id;
 - доработать dashboard analytics до richer metrics после расширения Flink/raw events;
 - добавить разные уровни severity и демонстрационные сценарии `LOW/MEDIUM/HIGH/CRITICAL`, а не только критические блокировки;

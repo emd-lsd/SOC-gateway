@@ -818,8 +818,6 @@ npm run dev
 - тесты backend repository/controller на корректную фильтрацию и сортировку;
 - frontend unit tests для формирования query params и состояния фильтров.
 
-# Комментарий: почему-то теперь в поле поиска по tpp и в поле поиска общем по IncidentId или tpp только начинаешь вводить символ и сразу тебя выкидывает из строки поиска, я так понимаю это из-за жесткого обновления по сокету или типа того? Этот момент хотелось бы починить.
-# В остальном все работает, все фильтры корректные, клево, спасибо!
 
 ### 18.2 Dashboard analytics: метрики и таймлайны
 
@@ -934,3 +932,112 @@ Frontend:
 - TPP filters по текущей Redis-блокировке и поиску client id.
 - Более богатые dashboard metrics после расширения Flink/raw events: `Request_Rate`, `Failed_Auth_Count`, `Unique_Endpoint_Count`.
 - Playwright smoke для ручного SOC workflow и frontend unit/component tests.
+
+## 20. Аналитика реализации backlog 18.6: Auth, roles и настройки
+
+### 20.1 Цель
+
+Заменить frontend mock-auth на настоящую backend-аутентификацию в `soc-decision-engine`, чтобы REST API фронта и действия оператора/админа были защищены backend-слоем, а не только React role guard.
+
+Граница задачи:
+- защищаем SOC API в `soc-decision-engine`;
+- gateway для TPP-трафика пока остается отдельным контуром и продолжает использовать `X-TPP-ID`;
+- WebSocket `/ws/incidents` на этапе прототипа оставляем доступным для handshake, но REST API требует JWT. Полноценная STOMP-auth может быть отдельной доработкой.
+
+### 20.2 Выбранный механизм
+
+Используем стандартный Spring Security:
+- `spring-boot-starter-security`;
+- stateless JWT Bearer token;
+- HMAC SHA-256 подпись на секрете `SOC_AUTH_JWT_SECRET`;
+- роли мапятся в authorities `ROLE_ADMIN` и `ROLE_OPERATOR`.
+
+Почему JWT, а не server session:
+- Vite dev server и Spring backend работают на разных портах, session-cookie/CSRF усложнят локальный запуск;
+- Bearer token проще прокидывать из `httpClient`;
+- stateless-модель хорошо ложится на будущий SPA/REST контур.
+
+### 20.3 Пользователи и первые учетные записи
+
+В БД уже есть таблицы `roles` и `users`. Для практического локального запуска нужны первые пользователи.
+
+Решение:
+- добавить startup bootstrap service;
+- если в `users` нет `admin` или `operator`, создать их с BCrypt password hash;
+- значения настраиваются через env/application.yaml:
+  - `SOC_AUTH_BOOTSTRAP_ENABLED=true`;
+  - `SOC_AUTH_ADMIN_USERNAME`;
+  - `SOC_AUTH_ADMIN_PASSWORD`;
+  - `SOC_AUTH_OPERATOR_USERNAME`;
+  - `SOC_AUTH_OPERATOR_PASSWORD`.
+
+Default dev-учетки допустимы только для локального прототипа и должны быть явно описаны в README.
+
+Дополнительно добавляется роль `OPERATOR`; историческая роль `SOC_ANALYST` может остаться в БД, но frontend и backend guard используют `OPERATOR`.
+
+### 20.4 Backend API
+
+Новые endpoints:
+- `POST /api/auth/login` - принимает username/password, возвращает token и current user;
+- `GET /api/auth/me` - возвращает текущего пользователя по Bearer token;
+- `GET /api/admin/users` - список пользователей, только `ADMIN`;
+- `POST /api/admin/users` - создание пользователя админом, только `ADMIN`.
+
+Защита:
+- public: `/api/auth/login`, WebSocket handshake `/ws/**`;
+- authenticated: `/api/dashboard/**`, `/api/incidents/**`, `/api/tpp/**`, `/api/settings/runtime`;
+- admin-only: `/api/admin/**`;
+- operator/admin actions пока допускаются для обоих authenticated roles, но admin endpoints только для `ADMIN`.
+
+### 20.5 Frontend
+
+Изменения:
+- `AuthProvider` перестает писать mock user; хранит JWT и current user в `localStorage`;
+- при старте вызывает `/api/auth/me`, если token есть;
+- `LoginPage` получает password field и вызывает backend login;
+- `httpClient` добавляет `Authorization: Bearer <token>`;
+- при `401/403` можно очищать local auth state и отправлять пользователя на `/login`;
+- `SettingsPage` получает блок просмотра пользователей и форму добавления оператора/админа.
+
+### 20.6 Тестирование
+
+Backend:
+- unit-тест JWT issue/parse;
+- controller/service tests на login success/fail;
+- user creation validation;
+- context test со Spring Security.
+
+Frontend:
+- `npm.cmd run build`;
+- ручной smoke: открыть `/login`, войти admin, увидеть settings/users, создать оператора, выйти, войти оператором, убедиться что `/settings` недоступен.
+
+### 20.7 Риски
+
+- Если включить защиту `/ws/**` без STOMP token propagation, уведомления могут перестать подключаться. Поэтому websocket handshake пока public.
+- Default dev passwords нельзя описывать как production-ready механизм.
+- Runtime settings mutation лучше делать отдельным подэтапом после auth, чтобы не смешивать учетные записи и изменение критичных параметров decisioning.
+
+### 20.8 Реализация
+
+Выполнено:
+- добавлен `spring-boot-starter-security`;
+- добавлена миграция `V2__auth_operator_role.sql` с ролью `OPERATOR`;
+- добавлены JPA-сущности `RoleEntity`, `UserEntity` и репозитории;
+- добавлен startup bootstrap пользователей `admin/admin123` и `operator/operator123` с настройкой через `SOC_AUTH_*`;
+- добавлены `JwtService`, `AuthService`, `SecurityConfig`, `JwtAuthenticationFilter`;
+- добавлены endpoints `POST /api/auth/login`, `GET /api/auth/me`, `GET /api/admin/users`, `POST /api/admin/users`;
+- frontend `AuthProvider` переведен с mock-auth на backend login + Bearer JWT;
+- `httpClient` автоматически добавляет `Authorization`;
+- страница `/settings` показывает пользователей SOC и форму создания нового `OPERATOR`/`ADMIN`.
+
+Проверка:
+- `.\mvnw.cmd -f .\soc-decision-engine\pom.xml test` проходит: 19 tests, failures 0;
+- добавлены unit-тесты `JwtServiceTest` и `AuthServiceTest`;
+- `npm.cmd run build` проходит; остается стандартный Vite warning о размере чанка.
+
+Осталось после базовой auth-реализации:
+- frontend auto-logout/redirect при `401/403`;
+- смена пароля, отключение/удаление пользователей;
+- audit log для admin user-management действий;
+- защита STOMP/WebSocket на уровне CONNECT headers;
+- mutable runtime settings API с проверкой роли `ADMIN`.

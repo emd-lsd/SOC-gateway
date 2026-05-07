@@ -142,7 +142,7 @@ SOC Frontend -> STOMP /ws/incidents -> SOC Decision Engine -> /topic/incidents
 - `OPERATOR` - просмотр инцидентов, расследование, false positive, подтверждение блокировки и unblock при наличии backend-разрешений;
 - `ADMIN` - права оператора плюс runtime-настройки алгоритма, TTL блокировки, decision mode, LLM provider/model, observability, users/roles.
 
-До появления полноценной backend-auth фронт использует dev/mock role switch только как UX-заготовку. Реальная авторизация должна проверяться backend-слоем.
+Frontend-auth реализуется через `soc-decision-engine`: `POST /api/auth/login` выдает stateless Bearer JWT, `GET /api/auth/me` возвращает текущего пользователя, а `GET/POST /api/admin/users` доступен только роли `ADMIN`. Spring Security проверяет роли на backend-слое; React role guard остается UX-навигацией, но не является единственной защитой. Первые локальные пользователи создаются bootstrap-сервисом из `SOC_AUTH_*` переменных.
 
 Интерфейс этапа 5 фиксируется полностью русскоязычным. Основная тема - темная SOC-тема из макетов; поддержку инвертированной темы нужно заложить через CSS variables/theme-provider, чтобы не переписывать компоненты позже.
 

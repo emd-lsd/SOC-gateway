@@ -7,6 +7,7 @@ import org.springframework.boot.test.context.SpringBootTest;
         webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = {
                 "soc.kafka.consumer-enabled=false",
+                "soc.auth.bootstrap-enabled=false",
                 "spring.flyway.enabled=false",
                 "spring.jpa.hibernate.ddl-auto=none",
                 "spring.datasource.url=jdbc:h2:mem:soc_decision_engine_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE",

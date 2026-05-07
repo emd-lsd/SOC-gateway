@@ -9,6 +9,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -22,6 +24,29 @@ public class ApiExceptionHandler {
                 request.getRequestURI(),
                 HttpStatus.BAD_REQUEST.value(),
                 "BAD_REQUEST",
+                exception.getMessage()
+        ));
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<ApiErrorResponse> handleResponseStatus(ResponseStatusException exception, HttpServletRequest request) {
+        int status = exception.getStatusCode().value();
+        log.warn("SOC API rejected request: path={}, status={}, message={}", request.getRequestURI(), status, exception.getReason());
+        return ResponseEntity.status(status).body(ApiErrorResponse.of(
+                request.getRequestURI(),
+                status,
+                exception.getStatusCode().toString(),
+                exception.getReason()
+        ));
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleNotFound(NoResourceFoundException exception, HttpServletRequest request) {
+        log.warn("SOC API route not found: path={}, message={}", request.getRequestURI(), exception.getMessage());
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiErrorResponse.of(
+                request.getRequestURI(),
+                HttpStatus.NOT_FOUND.value(),
+                "NOT_FOUND",
                 exception.getMessage()
         ));
     }

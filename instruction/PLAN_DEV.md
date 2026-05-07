@@ -137,7 +137,8 @@
 
 - [x] **Проверить frontend production build:** `npm.cmd run build`.
 - [ ] **Прогнать frontend dev server вместе с реальными backend-сервисами:** проверить dashboard, список инцидентов, карточку, WS-уведомления, false-positive, confirm block, unblock.
-- [ ] **Добавить настоящую backend-auth:** `/api/auth/login`, `/api/auth/me`, `/api/auth/logout`, JWT/session, backend role checks для `ADMIN`/`OPERATOR`.
+- [x] **Добавить настоящую backend-auth:** Spring Security + stateless JWT, `/api/auth/login`, `/api/auth/me`, Bearer token на фронте, backend role checks для `/api/admin/**`.
+- [x] **Добавить users admin UI:** `/api/admin/users` для просмотра и создания `OPERATOR`/`ADMIN`, frontend форма в admin cabinet, bootstrap dev-пользователей `admin/operator`.
 - [ ] **Расширить runtime settings API до изменяемого режима:** изменение TTL, decision mode, LLM provider/model, thresholds, observability; часть параметров может требовать restart и должна быть явно помечена.
 - [x] **Расширить фильтрацию backend:** `GET /api/incidents?status=&riskLevel=&tppId=&from=&to=&search=&sort=&direction=`, сортировка и серверная пагинация для больших данных.
 - [x] **Добавить UI-фильтры и сортировку:** фильтры инцидентов по статусу, TPP, risk level, периоду; выбор сортировки `createdAt/eventTimestamp/riskLevel/status/tppId`.

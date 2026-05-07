@@ -64,6 +64,7 @@ Flink связан с gateway через Kafka topic `raw-api-logs`. SOC Decisio
 - Смысловые observability-логи во Flink и `soc-decision-engine`: детекция инцидента, запуск decisioning, вызов mock/rule-based/LLM клиента, сохранение вердикта и выполнение Redis-блокировки.
 - Базовая реализация этапа 5: `soc-frontend` на Vite + React + TypeScript, русский UI, mock-login, роли `OPERATOR`/`ADMIN`, dashboard/incidents/details/tpp/reports/settings, REST + STOMP интеграция. Admin settings читает текущую конфигурацию через `GET /api/settings/runtime`.
 - Реализованы backlog-пункты 18.1/18.2 этапа 5: `GET /api/incidents` поддерживает серверные фильтры/сортировку, `GET /api/dashboard/timeseries` отдает time-series для dashboard, фронт получил UI-контролы фильтрации, сортировки, выбора метрики и периода.
+- Реализована основа backlog-пункта 18.6: `soc-decision-engine` использует Spring Security + stateless JWT для SOC REST API, frontend login подключен к backend, `/api/admin/users` позволяет администратору смотреть и создавать пользователей.
 
 Текущий результат этапа 4: при получении CRITICAL-инцидента SOC Decision Engine сохраняет инцидент, формирует structured verdict в режиме `mock-llm`, создает `automated_responses`, пишет audit log и Redis key `block:tpp:{id}`. Полный end-to-end smoke `Gateway -> raw-api-logs -> Flink -> security-incidents -> SOC Decision Engine -> Redis -> Gateway 403` успешно проверен на поднятой инфраструктуре.
 
@@ -621,11 +622,13 @@ security.audit.kafka-topic-auto-create=false
 
 14. Продуктовые решения по фронту: интерфейс полностью русский, основная тема темная с заложенной поддержкой инвертированной темы через theme-provider/CSS variables, `/login` обязателен, роли `OPERATOR` и `ADMIN` закладываются сразу. `OPERATOR` может подтверждать блокировку инцидента через `POST /api/incidents/{incidentId}/block`. `ADMIN` имеет кабинет runtime-настроек алгоритма, TTL, decision mode, LLM provider/model, users/roles и observability; до появления settings API часть параметров read-only.
 
-15. Для фронта добавлены backend endpoints: `GET /api/dashboard/summary`, `GET /api/dashboard/timeseries`, фильтруемый `GET /api/incidents`, расширенный `GET /api/incidents/{incidentId}`, `POST /api/incidents/{incidentId}/block`, `GET /api/tpp`, `GET /api/settings/runtime`. `POST /api/incidents/{incidentId}/block` выполняет Redis block, обновляет incident/response и пишет audit.
+15. Для фронта добавлены backend endpoints: `POST /api/auth/login`, `GET /api/auth/me`, `GET/POST /api/admin/users`, `GET /api/dashboard/summary`, `GET /api/dashboard/timeseries`, фильтруемый `GET /api/incidents`, расширенный `GET /api/incidents/{incidentId}`, `POST /api/incidents/{incidentId}/block`, `GET /api/tpp`, `GET /api/settings/runtime`. `POST /api/incidents/{incidentId}/block` выполняет Redis block, обновляет incident/response и пишет audit.
 
 16. `soc-decision-engine` логирует `/api/**` запросы через `ApiRequestLoggingFilter`: метод, путь, статус, время выполнения. `ApiExceptionHandler` возвращает структурированный JSON error response и пишет stacktrace в лог, чтобы ошибки фронта были видны в backend-консоли.
 
 17. После ручной проверки фронта исправлены UX/data issues: toast новых инцидентов auto-hide примерно через 7 секунд, `/api/incidents` сортируется по `createdAt DESC`, dashboard строится по последним инцидентам, TPP status для UI вычисляется по живому Redis key, карточка инцидента получает `tppCurrentlyBlocked/tppBlockTtlSeconds`, mock-LLM summary переведен на русский. Prompt для реального OpenAI-compatible provider также требует русские `reasoning_text`, `reasoning_summary`, `operator_note`; enum-поля остаются английскими.
+
+18. Auth details: роли `ADMIN` и `OPERATOR`; dev bootstrap users по умолчанию `admin/admin123` и `operator/operator123`, переопределяются через `SOC_AUTH_*`. JWT подписывается HMAC SHA-256 секретом `SOC_AUTH_JWT_SECRET`, TTL `SOC_AUTH_TOKEN_TTL`. WebSocket handshake `/ws/**` пока public, чтобы не ломать STOMP-уведомления в локальном прототипе.
 
 ## 11. Известные ограничения
 
@@ -647,8 +650,8 @@ security.audit.kafka-topic-auto-create=false
 - прогнать полный smoke `traffic-generator -> gateway -> raw-api-logs -> Flink -> security-incidents -> soc-decision-engine -> Redis -> gateway 403`;
 - для реального provider mode выбрать финальную бесплатную модель из `PROVIDERS.md` и зафиксировать ее в конфигурации/тексте ВКР;
 - прогнать `soc-frontend` dev server вместе с реальными backend-сервисами и проверить UI-сценарии руками;
-- добавить настоящую backend-auth и role checks;
 - добавить изменяемый runtime settings API для admin cabinet; read-only endpoint уже есть;
+- усилить auth: logout endpoint при необходимости, смена пароля, отключение пользователей, аудит admin user-management действий, STOMP-auth;
 - добавить фильтры TPP по актуальной Redis-блокировке и поиску client id;
 - расширить dashboard analytics после появления новых Flink/raw metrics;
 - расширить severity/modeling: сценарии `LOW/MEDIUM/HIGH/CRITICAL`, `MANUAL_REVIEW`, некритические аномалии без блокировки;

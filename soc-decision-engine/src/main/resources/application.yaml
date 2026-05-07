@@ -76,3 +76,12 @@ soc:
     enabled-delay: ${SOC_MOCK_LLM_DELAY:PT0.2S}
     critical-confidence: ${SOC_MOCK_LLM_CRITICAL_CONFIDENCE:0.95}
     medium-confidence: ${SOC_MOCK_LLM_MEDIUM_CONFIDENCE:0.70}
+
+  auth:
+    jwt-secret: ${SOC_AUTH_JWT_SECRET:local-dev-secret-change-me-local-dev-secret}
+    token-ttl: ${SOC_AUTH_TOKEN_TTL:PT8H}
+    bootstrap-enabled: ${SOC_AUTH_BOOTSTRAP_ENABLED:true}
+    admin-username: ${SOC_AUTH_ADMIN_USERNAME:admin}
+    admin-password: ${SOC_AUTH_ADMIN_PASSWORD:admin123}
+    operator-username: ${SOC_AUTH_OPERATOR_USERNAME:operator}
+    operator-password: ${SOC_AUTH_OPERATOR_PASSWORD:operator123}
